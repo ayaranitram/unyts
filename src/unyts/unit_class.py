@@ -187,7 +187,8 @@ class Unit(object, metaclass=UnytType):
                 return self
             else:
                 raise WrongUnitsError("'" + str(new_unit) + "' is not valid units for " + str(type(self)) + ".")
-        if type(self) is Unit:
+        if type(self) is Unit or not _same_dimension(self.unit, new_unit):
+            # the reciprocal of a ratio, or a conversion using the density, can be of other kind
             from .units.define import units
             return units(_convert(self.__value, self.unit, new_unit), new_unit)
         else:

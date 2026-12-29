@@ -1312,7 +1312,7 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
         Set to False to ignore cached searches, and repeat the search.
     use_density: bool
         Set to False to check only units of the same dimension, without using the density to
-        convert between volume and mass.
+        convert between volume and mass, or the reciprocal to convert between ratios like 'm/s' and 's/m'.
 
     Returns
     -------
@@ -1333,6 +1333,7 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
         if (
             unyts_parameters_.engine_ == 'cpp'
             and unyts_parameters_.timeout_ > 0
+            and use_density
             and not _uses_cpp_unsafe_alias(from_unit)
             and not _uses_cpp_unsafe_alias(to_unit)
         ):
@@ -1358,6 +1359,14 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
         units_network.previous = []
         conv, _ = _converter(1, from_unit, to_unit, use_cache=use_cache)
         if conv is not None and conv is not Empty:
+            if not use_density and '/' in from_unit and '/' in to_unit:
+                # the reciprocal of a ratio has other dimension: twice the value gives half of the result
+                units_network.previous = []
+                twice, _ = _converter(2, from_unit, to_unit, use_cache=use_cache)
+                if twice is not None and twice is not Empty and abs(2 * twice - conv) <= 1e-9 * abs(conv):
+                    if use_memory:
+                        units_network.not_convertible.add(request)
+                    return False
             return True
 
         # If first attempt failed due transient graph warmup states, retry with a cache bypass.

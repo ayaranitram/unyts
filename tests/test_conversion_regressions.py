@@ -450,6 +450,23 @@ def test_ratio_without_conversion():
     assert (result.value, result.unit) == (3, 'm/km')
 
 
+@pytest.mark.parametrize('unit1, unit2, product, ratio', [
+    ('m/s', 's/m', (8, 'dimensionless'), (2, 'm2/s2')), ('stb/day', 'day/stb', (8, 'dimensionless'), (2, 'stb2/day2')),
+])
+def test_operations_do_not_use_the_reciprocal(unit1, unit2, product, ratio):
+    assert convertible(unit1, unit2) is True
+    assert convertible(unit1, unit2, use_density=False) is False
+    result = units(4, unit1) * units(2, unit2)
+    assert (result.value, result.unit) == product
+    assert (units(4, unit1) / units(2, unit2)).value == ratio[0]
+
+
+def test_convert_unit_to_its_reciprocal():
+    result = units(4, 'm/s').to('s/m')
+    assert (result.value, result.unit) == (0.25, 's/m')
+    assert type(units(4, 'm/s').to('km/h')) is type(units(4, 'm/s'))
+
+
 def test_mass_and_volume_rates_are_checked_fast():
     start = time.time()
     assert convertible('kg/day', 'stb/day', use_density=False) is False
