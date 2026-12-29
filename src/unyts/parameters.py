@@ -86,8 +86,9 @@ class UnytsParameters(object):
         self.timeout_ = __timeout__
         self._timing = False
         self._testing = False
+        self._write_failed = False
         self.load_params()
-        self.reload_ = (self.reload_ if reload is None else bool(reload)) and self._testing
+        self.reload_ = self.reload_ if reload is None else bool(reload)
         self.memory_ = not self.reload_
         self.last_path_str = ""
         self.gui = False
@@ -123,8 +124,7 @@ class UnytsParameters(object):
                 params = json_load(f)
         else:
             params = _default_params()
-            with open(ini_path, 'w') as f:
-                json_dump(params, f)
+            self._write_params(params, ini_path)
         self.print_path_ = params['print_path'] if 'print_path' in params else False
         self.cache_ = params['cache'] if 'cache' in params else True
         self.reload_ = params['reload'] if 'reload' in params else False
@@ -196,10 +196,40 @@ class UnytsParameters(object):
                   'timing': self._timing,
                   'testing': self._testing,
                   'logger_level': logger.get_current_level()}
-        with open(ini_path, 'w') as f:
-            json_dump(params, f)
-        with open(ini_backup, 'w') as f:
-            json_dump(params, f)
+        self._write_params(params, ini_path, ini_backup)
+
+    def _write_params(self, params: dict, *paths) -> None:
+        """
+        Write the parameters to the provided files.
+        If the files can't be written, like in a read-only installation, the parameters are
+        kept only for the current session.
+        """
+        try:
+            for path in paths:
+                with open(path, 'w') as f:
+                    json_dump(params, f)
+        except OSError as e:
+            if not self._write_failed:
+                logger.warning(f"Not able to save the parameters, changes will be lost at the end of this session: {e}")
+            self._write_failed = True
+
+    def is_cache_current(self) -> bool:
+        """Return whether the cache files were written by this version of unyts."""
+        from . import __version__ as unyts_version
+        try:
+            with open(self.get_user_folder() + 'cache_version.cache', 'r') as f:
+                return json_load(f) == unyts_version
+        except (OSError, ValueError):
+            return False
+
+    def save_cache_version(self) -> None:
+        """Write the version of unyts that created the cache files."""
+        from . import __version__ as unyts_version
+        try:
+            with open(self.get_user_folder() + 'cache_version.cache', 'w') as f:
+                json_dump(unyts_version, f)
+        except OSError as e:
+            logger.warning(f"Not able to save the cache files: {e}")
 
     def print_path(self, switch=None) -> None:
         """Toggle or set the print path parameter."""
@@ -430,7 +460,7 @@ class UnytsParameters(object):
         if self._start_time == 0:
             self._start_time = time()
             return True
-        elif time() - self._start_time <= self.timeout_:
+        elif self.timeout_ <= 0 or time() - self._start_time <= self.timeout_:  # not positive means no limit
             return True
         else:
             return False
@@ -533,9 +563,9 @@ def set_density(density: float = None, units: str = 'g/cm3') -> None:
             density, units = density.strip('()').replace(',', ' ').split()
             try:
                 density = float(density)
-                set_density(density, units)
-            except:
+            except ValueError:
                 raise ValueError("'density' must be a float or int.")
+            return set_density(density, units)
         raise ValueError("'density' must be a float or int.")
     elif type(density) is Density:
         density = density.to('g/cm3')

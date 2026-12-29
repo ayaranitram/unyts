@@ -62,7 +62,8 @@ class UDigraph(object):
     The `edges` attribute is a dict mapping each node to a list of its children
     The `children_of` method returns the list of nodes with direct relation to the key node. This method will be used by the search algorithms.
     """
-    __slots__ = ('edges', '_edges_str', 'previous', 'recursion_limit', 'fvf', 'memory', 'print', '_cloudpickle_')
+    __slots__ = ('edges', '_edges_str', 'previous', 'recursion_limit', 'fvf', 'fvf_reads', 'memory', 'print', '_cloudpickle_',
+                 '_names', '_names_of', 'not_convertible')
 
     def __init__(self) -> None:
         """Initialize a UDigraph with default attributes."""
@@ -71,7 +72,11 @@ class UDigraph(object):
         self.previous = []
         self.recursion_limit = 5
         self.fvf = None
+        self.fvf_reads = 0  # to know if a conversion used the FVF
         self.memory = {}
+        self._names = {}  # nodes by name
+        self._names_of = None  # the edges used to create _names
+        self.not_convertible = set()  # pairs of units already searched without finding a conversion
         self.print = False
         self._cloudpickle_ = _cloudpickle_
         # do not load the search memory here, wait until the network is built
@@ -94,14 +99,20 @@ class UDigraph(object):
             path = unyts_parameters_.get_user_folder() + 'search_memory.cache'
         if self._cloudpickle_:
             logger.info('saving search memory to cache...')
+            from . import __version__ as unyts_version
             with open(path, 'wb') as f:
-                cloudpickle_dump(self.memory, f)
+                cloudpickle_dump({'unyts_version': unyts_version, 'memory': self.memory}, f)
         else:
             logger.warning("Missing `cloudpickle` package. Not able to cache search memory.")
 
     def load_memory(self, path=None) -> None:
-        """Load search memory from a cache file."""
-        if path is None:
+        """
+        Load search memory from a cache file.
+        The default file is ignored if it was saved by other version of unyts, because it could contain
+        conversion factors that have been corrected since then.
+        """
+        default_path = path is None
+        if default_path:
             path = unyts_parameters_.get_user_folder() + 'search_memory.cache'
         if not self._cloudpickle_:
             logger.warning("Missing `cloudpickle` package. Not able to cache search memory.")
@@ -125,6 +136,15 @@ class UDigraph(object):
                     #if self.edges:
                     #     filtered = {k: v for k, v in cached_memory.items() if k in self.edges}
                     #     self.memory.update(filtered)
+                    from . import __version__ as unyts_version
+                    version = None
+                    if isinstance(cached_memory, dict) and 'unyts_version' in cached_memory:
+                        version, cached_memory = cached_memory['unyts_version'], cached_memory['memory']
+                    if version != unyts_version and default_path:
+                        logger.info("the search memory was saved by other version of unyts, starting clean memory...")
+                        return
+                    if version != unyts_version:
+                        logger.warning("the search memory was saved by other version of unyts, its conversion factors could be outdated.")
                     self.memory.update(cached_memory)
                     # else:
                         # don't populate until we have nodes; keep the cache
@@ -150,6 +170,7 @@ class UDigraph(object):
     def clean_memory(self):
         """Clean the search memory of the UDigraph."""
         self.memory = {}
+        self.not_convertible.clear()
         self.previous = []
         msg = f"memory cleaned."
         if unyts_parameters_.verbose_:
@@ -171,6 +192,7 @@ class UDigraph(object):
                 logger.debug(f"skipping duplicate node {node}")
             return
         self.edges[node] = [], []
+        self.not_convertible.clear()
         # Invalidate cached string view of edges so search algorithms that
         # depend on it (e.g. lean_BFS) see newly added nodes.
         self._edges_str = None
@@ -185,9 +207,17 @@ class UDigraph(object):
         if dest not in self.edges[src][0]:  # avoid duplication
             self.edges[src][0].append(dest)
             self.edges[src][1].append(conv)
+            self.not_convertible.clear()
             # Changing the graph invalidates the cached string view used by
             # some search algorithms (e.g. lean_BFS), so clear it.
             self._edges_str = None
+
+    def _nodes_by_name(self) -> dict:
+        """Return a dictionary to find the nodes by their names, updated if the nodes have changed."""
+        if self._names_of is not self.edges or len(self._names) != len(self.edges):
+            self._names = {node.get_name(): node for node in self.edges}
+            self._names_of = self.edges
+        return self._names
 
     def children_of(self, node):
         """Return the list of child nodes for a given node in the UDigraph."""
@@ -196,17 +226,16 @@ class UDigraph(object):
     def has_node(self, node):
         """Return True if a node exists in the UDigraph."""
         if type(node) is str:
-            return node in [n.get_name() for n in self.edges]
+            return node in self._nodes_by_name()
         else:
             return node in self.edges
 
     def get_node(self, name):
         """Return the node with the given name from the UDigraph."""
-        result = [n for n in self.edges if n.get_name() == name]
-        if len(result) == 0:
+        nodes = self._nodes_by_name()
+        if name not in nodes:
             raise NameError(name)
-        else:
-            return result[0]
+        return nodes[name]
 
     def list_nodes(self):
         """Return a list of all node names in the UDigraph."""

@@ -123,12 +123,10 @@ def set_conversion(from_units: str, to_units: str, conversion, reverse_conversio
     except Exception:
         pass
 
-    # Clear stale cache entries from previous failed searches or older custom mappings.
+    # Any other conversion could use the new one, also those that failed before, so forget them all.
     impacted = {from_units, to_units}
-    units_network.memory = {
-        k: v for k, v in units_network.memory.items()
-        if (k[0] not in impacted and k[1] not in impacted)
-    }
+    units_network.memory = {}
+    units_network.not_convertible.clear()
     units_network.previous = [
         k for k in units_network.previous
         if (k[0] not in impacted and k[1] not in impacted)

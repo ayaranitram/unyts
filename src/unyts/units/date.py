@@ -13,6 +13,7 @@ __all__ = ['Date']
 from ..dictionaries import dictionary as _dictionary
 from ..errors import WrongDateFormatError
 from ..unit_class import Unit
+from ..converter import convert as _convert
 from .time import Time
 from ..helpers.common_classes import unit_or_str, numeric
 from numpy import datetime64, timedelta64
@@ -52,12 +53,28 @@ class Date(Unit):
     def __add__(self, other):
         """Add a Time object to the Date object."""
         if isinstance(other, Time):
-            return Date(self.value + timedelta64(other.value, other.unit))
+            return Date(self.value + self._timedelta(other))
+        return NotImplemented
 
     def __sub__(self, other):
-        """Subtract a Time object from the Date object."""
+        """Subtract a Time object, returning a Date, or another Date, returning the Time between them."""
         if isinstance(other, Time):
-            return Date(self.value - timedelta64(other.value, other.unit))
+            return Date(self.value - self._timedelta(other))
+        if isinstance(other, Date):
+            return Time(float((self.value - other.value) / timedelta64(1, 'D')), 'day')
+        return NotImplemented
+
+    @staticmethod
+    def _timedelta(time):
+        """
+        Convert a Time object to numpy timedelta64, using the coarsest unit that keeps it exact.
+        Months and years are converted using their average length, as in any other conversion.
+        """
+        for unit, code in (('day', 'D'), ('second', 's'), ('us', 'us')):
+            value = round(_convert(time.value, time.unit, unit), 6)
+            if value == int(value):
+                return timedelta64(int(value), code)
+        return timedelta64(int(round(_convert(time.value, time.unit, 'nanosecond'))), 'ns')
 
     def year(self):
         """Return the year component of the Date object."""

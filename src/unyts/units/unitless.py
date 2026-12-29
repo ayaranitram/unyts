@@ -76,6 +76,20 @@ class Percentage(Dimensionless):
         """Return a string representation of the Percentage object."""
         return f"{self.value * 100}_{self.unit}"
 
+    def _rebuild(self, value, unit) -> Unit:
+        """Return a Percentage from the fraction, as it is stored in `self.value`."""
+        return Percentage(value * 100, unit)
+
+    def __round__(self, n=None) -> Unit:
+        """Return the Percentage rounded to the specified number of decimal places."""
+        return Percentage(round(self.value * 100, n), self.unit)
+
+    def round(self, precision:int=0, *, value=None) -> Unit:
+        """Return a new Percentage with the percentage value rounded to the specified number of decimal places."""
+        if value is not None:
+            return super().round(precision, value=value)
+        return Percentage(super().round(precision, value=self.value * 100), self.unit)
+
     def __neg__(self) -> Unit:
         """Return a negative version of the Percentage object."""
         return self.kind(self.value * -100, self.unit)

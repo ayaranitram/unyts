@@ -533,7 +533,8 @@ void populate_graph(UDigraph& g) {
     al("long hundredweight","UK hundredweight");
     al("short ton","USton"); al("short ton","tonUS");
     al("long ton","UKton"); al("long ton","ton"); al("long ton","Ton");
-    al("long ton","t");                                       // t = UK long ton in Python unyts
+    al("long ton","LT");
+    al("metric ton","t");                                     // symbol accepted for use with the SI
     al("metric ton","tonne"); al("metric ton","mt"); al("metric ton","MT");
 
     fn_pair(g,"grain",             grain__to__milligrams,            "milligram",          [](double w){ return w/64.7989; });

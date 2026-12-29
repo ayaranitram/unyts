@@ -12,7 +12,7 @@ __all__ = ['Unit', 'is_Unit']
 
 from .errors import WrongUnitsError, WrongValueError, NoConversionFoundError
 from .operations import unit_product as _unit_product, unit_division as _unit_division, \
-    unit_base_power as _unit_base_power
+    unit_base_power as _unit_base_power, unit_inverse as _unit_inverse, unit_power as _unit_power, convertible as _same_dimension
 from .helpers.unit_string_tools import reduce_units as _reduce_units
 from .converter import convert as _convert, convertible as _convertible
 from .dictionaries import _all_units
@@ -197,6 +197,10 @@ class Unit(object, metaclass=UnytType):
         """Convert the current Unit object to a new unit."""
         return self.convert(new_unit)
 
+    def _rebuild(self, value, unit):
+        """Return an object of the same kind for a value expressed as it is stored in `self.value`."""
+        return self.kind(value, unit)
+
     def __neg__(self):
         """Return the negative of the current Unit object."""
         return self.kind(self.value.__neg__(), self.unit)
@@ -219,15 +223,15 @@ class Unit(object, metaclass=UnytType):
         if isinstance(other, Unit):
             if other.kind is self.kind:
                 if self.unit == other.unit:
-                    return self.kind(self.value + other.value, self.unit)
-                elif _convertible(other.unit, self.unit):
-                    return self.kind(self.value + _convert(other.value, other.unit, self.unit), self.unit)
-                elif _convertible(self.unit, other.unit):
-                    return self.kind(other.value + _convert(self.value, self.unit, other.unit), other.unit)
+                    return self._rebuild(self.value + other.value, self.unit)
+                elif _same_dimension(other.unit, self.unit):
+                    return self._rebuild(self.value + _convert(other.value, other.unit, self.unit), self.unit)
+                elif _same_dimension(self.unit, other.unit):
+                    return self._rebuild(_convert(self.value, self.unit, other.unit) + other.value, other.unit)
                 else:
                     raise NoConversionFoundError("from '" + self.unit + "' to '" + other.unit + "'")
             if self.kind in (Dimensionless, Percentage) and other.kind not in (Dimensionless, Percentage):
-                return self.kind(self.value + other.value, other.unit)
+                return other.kind(self.value + other.value, other.unit)
             elif self.kind is Percentage and other.kind in (Dimensionless, Percentage):
                 return self.kind((self.value + other.value) * 100, self.unit)
             elif other.kind in (Dimensionless, Percentage):
@@ -269,13 +273,13 @@ class Unit(object, metaclass=UnytType):
                 return self.kind(self.value * other.value, self.unit)
             elif self.unit == other.unit:
                 return units(self.value * other.value, _unit_product(self.unit, other.unit))
-            elif _convertible(other.unit, self.unit):
+            elif _same_dimension(other.unit, self.unit):
                 return units(self.value * _convert(other.value, other.unit, self.unit),
                              _unit_product(self.unit, other.unit))
-            elif _convertible(self.unit, other.unit):
+            elif _same_dimension(self.unit, other.unit):
                 return units(other.value * _convert(self.value, self.unit, other.unit),
                              _unit_product(other.unit, self.unit))
-            elif _convertible(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
+            elif _same_dimension(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
                 factor = _convert(1, _unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]) ** _unit_base_power(other.unit)[1]
                 return units(self.value * other.value * factor, _unit_product(self.unit, other.unit))
             else:
@@ -311,9 +315,9 @@ class Unit(object, metaclass=UnytType):
                 return self.kind(self.value ** other.value, self.unit)
             elif self.unit == other.unit:
                 return units(self.value ** other.value, self.unit + '^' + other.unit)
-            elif _convertible(other.unit, self.unit):
+            elif _same_dimension(other.unit, self.unit):
                 return units(self.value ** _convert(other.value, other.unit, self.unit), self.unit + '^' + self.unit)
-            elif _convertible(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
+            elif _same_dimension(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
                 factor = _convert(1, _unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]) ** _unit_base_power(other.unit)[1]
                 return units(self.value ** (other.value * factor), self.unit + '^' + other.unit)
             else:
@@ -327,10 +331,13 @@ class Unit(object, metaclass=UnytType):
             return self.kind((self.value ** other) * 100, self.unit)
         elif isinstance(other, _numeric):
             pow_units = _unit_base_power(self.unit)[1] * other
-            if pow_units == 0:
+            if ('/' in self.unit or '*' in self.unit) and other not in (0, 1):
+                # the power applies to every part of the unit
+                pow_units = _unit_power(self.unit, other)
+            elif pow_units == 0:
                 pow_units = 'Dimensionless'
             elif pow_units == 1:
-                pow_units = _unit_base_power(self.unit)[0]
+                pow_units = self.unit if other == 1 else _unit_base_power(self.unit)[0]
             else:
                 pow_units = _unit_base_power(self.unit)[0] + str(pow_units)
             return units(self.value ** other, pow_units)
@@ -357,21 +364,21 @@ class Unit(object, metaclass=UnytType):
         if isinstance(other, Unit):
             if other.kind is self.kind:
                 if self.unit == other.unit:
-                    return self.kind(self.value - other.value, self.unit)
-                elif _convertible(other.unit, self.unit):
-                    return self.kind(self.value - _convert(other.value, other.unit, self.unit), self.unit)
-                elif _convertible(self.unit, other.unit):
-                    return self.kind(other.value - _convert(self.value, self.unit, other.unit), other.unit)
+                    return self._rebuild(self.value - other.value, self.unit)
+                elif _same_dimension(other.unit, self.unit):
+                    return self._rebuild(self.value - _convert(other.value, other.unit, self.unit), self.unit)
+                elif _same_dimension(self.unit, other.unit):
+                    return self._rebuild(_convert(self.value, self.unit, other.unit) - other.value, other.unit)
                 else:
                     raise NoConversionFoundError("from '" + self.unit + "' to '" + other.unit + "'")
             if self.kind in (Dimensionless, Percentage) and other.kind not in (Dimensionless, Percentage):
-                return self.kind(self.value - other.value, other.unit)
+                return other.kind(self.value - other.value, other.unit)
             elif self.kind is Percentage and other.kind in (Dimensionless, Percentage):
                 return self.kind((self.value - other.value) * 100, self.unit)
             elif other.kind in (Dimensionless, Percentage):
                 return self.kind(self.value - other.value, self.unit)
-            else:  # add different units
-                return self, other
+            else:  # subtract different units
+                return self, -other
         elif type(other) is tuple:
             result, flag = [], False
             for each in other:
@@ -379,8 +386,8 @@ class Unit(object, metaclass=UnytType):
                     result += [self - each]
                     flag = True
                 else:
-                    result += each
-            return tuple(result) if flag else other + (self,)
+                    result += [-each]
+            return tuple(result) if flag else tuple(result) + (self,)
         elif self.kind is Percentage:
             return self.kind((self.value - other) * 100, self.unit)
         elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
@@ -400,17 +407,17 @@ class Unit(object, metaclass=UnytType):
         from .units.define import units
         if isinstance(other, Unit):
             if self.kind in (Dimensionless, Percentage) and other.kind not in (Dimensionless, Percentage):
-                return other.kind(self.value / other.value, '1/' + other.unit)
+                return units(self.value / other.value, _unit_inverse(other.unit))
             elif self.kind is Percentage and other.kind in (Dimensionless, Percentage):
                 return self.kind((self.value / other.value) * 100, self.unit)
             elif other.kind in (Dimensionless, Percentage):
                 return self.kind(self.value / other.value, self.unit)
             elif self.unit == other.unit:
                 return units(self.value / other.value, _unit_division(self.unit, other.unit))
-            elif _convertible(other.unit, self.unit):
+            elif _same_dimension(other.unit, self.unit):
                 return units(self.value / _convert(other.value, other.unit, self.unit),
                              _unit_division(self.unit, other.unit))
-            elif _convertible(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
+            elif _same_dimension(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
                 factor = _convert(1, _unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]) ** _unit_base_power(other.unit)[1]
                 return units(self.value / (other.value * factor), _unit_division(self.unit, other.unit))
             else:
@@ -438,7 +445,7 @@ class Unit(object, metaclass=UnytType):
         elif self.kind is Dimensionless:
             return units(other / self.value, self.unit)
         elif isinstance(other, _numeric):
-            return units(other / self.value, self.unit + '-1')
+            return units(other / self.value, _unit_inverse(self.unit))
         else:
             raise NotImplementedError(f"Division of {type(self)} by {type(other)} not implemented.")
 
@@ -448,17 +455,17 @@ class Unit(object, metaclass=UnytType):
         from .units.define import units
         if isinstance(other, Unit):
             if self.kind in (Dimensionless, Percentage) and other.kind not in (Dimensionless, Percentage):
-                return other.kind(self.value // other.value, '1/' + other.unit)
+                return units(self.value // other.value, _unit_inverse(other.unit))
             elif self.kind is Percentage and other.kind in (Dimensionless, Percentage):
                 return self.kind((self.value // other.value) * 100, self.unit)
             elif other.kind in (Dimensionless, Percentage):
                 return self.kind(self.value // other.value, self.unit)
             elif self.unit == other.unit:
                 return units(self.value // other.value, _unit_division(self.unit, other.unit))
-            elif _convertible(other.unit, self.unit):
+            elif _same_dimension(other.unit, self.unit):
                 return units(self.value // _convert(other.value, other.unit, self.unit),
                              _unit_division(self.unit, other.unit))
-            elif _convertible(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
+            elif _same_dimension(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
                 factor = _convert(1, _unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]) ** _unit_base_power(other.unit)[1]
                 return units(self.value // (other.value * factor), _unit_division(self.unit, other.unit))
             else:
@@ -486,7 +493,7 @@ class Unit(object, metaclass=UnytType):
         elif self.kind is Dimensionless:
             return units(other // self.value, self.unit)
         elif isinstance(other, _numeric):
-            return units(other // self.value, self.unit + '-1')
+            return units(other // self.value, _unit_inverse(self.unit))
         else:
             raise NotImplementedError(f"Division of {type(self)} by {type(other)} not implemented.")
 
@@ -496,7 +503,7 @@ class Unit(object, metaclass=UnytType):
         from .units.define import units
         if isinstance(other, Unit):
             if self.kind in (Dimensionless, Percentage) and other.kind not in (Dimensionless, Percentage):
-                return other.kind(self.value / other.value, '1/' + other.unit)
+                return units(self.value / other.value, _unit_inverse(other.unit))
             elif self.kind is Percentage and other.kind in (Dimensionless, Percentage):
                 return self.kind((self.value / other.value) * 100, self.unit)
             elif other.kind in (Dimensionless, Percentage):
@@ -530,9 +537,9 @@ class Unit(object, metaclass=UnytType):
                 return self.kind(self.value % other.value, self.unit)
             elif self.unit == other.unit:
                 return units(self.value % other.value, self.unit)
-            elif _convertible(other.unit, self.unit):
+            elif _same_dimension(other.unit, self.unit):
                 return units(self.value % _convert(other.value, other.unit, self.unit), self.unit)
-            elif _convertible(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
+            elif _same_dimension(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
                 factor = _convert(1, _unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]) ** _unit_base_power(other.unit)[1]
                 return units(self.value % (other.value * factor), self.unit)
             else:

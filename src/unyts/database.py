@@ -69,8 +69,8 @@ except ModuleNotFoundError:
 def database_size() -> Tuple[int, int, int]:
     """Return the size of the units network as a tuple (number of nodes, number of edges, dictionary size)."""
     num_nodes = len(units_network.edges)
-    num_edges = sum(len(children) for children in units_network.edges.values())
-    dict_size = sum(map(len, dictionary))
+    num_edges = sum(len(children) for children, _ in units_network.edges.values())
+    dict_size = sum(map(len, dictionary.values()))
     return num_nodes, num_edges, dict_size
 
 @timeit
@@ -93,7 +93,8 @@ def delete_cache() -> None:
     """Delete all cached files."""
     import os
     for each in ('search_memory.cache', 'units_network.cache', 'units_dictionary.cache',
-                 'temperature_ratio_conversions.cache', 'unitless_names.cache'):
+                 'temperature_ratio_conversions.cache', 'unitless_names.cache', 'all_units.cache',
+                 'cache_version.cache'):
         path = f"{unyts_parameters_.get_user_folder()}{each}"
         if os.path.exists(path):
             os.remove(path)
@@ -147,6 +148,7 @@ def get_fvf() -> float:
     ``TypeError`` in conversion routines.  The corrected implementation
     always returns a numeric result.
     """
+    units_network.fvf_reads += 1
     if units_network.fvf is not None:
         return round(units_network.fvf, 4)
     elif unyts_parameters_.fvf_:
@@ -595,6 +597,8 @@ def _load_network():
                    standard_barrel__to__standard_cubic_foot))
     network.add_edge(Conversion(network.get_node('reservoir cubic meter'), network.get_node('reservoir barrel'),
                                 reservoir_cubic_meter__to__reservoir_barrel))
+    network.add_edge(Conversion(network.get_node('reservoir cubic meter'), network.get_node('reservoir cubic centimeter'),
+                                reservoir_cubic_meter__to__reservoir_cubic_centimeter))
     network.add_edge(Conversion(network.get_node('reservoir cubic meter'), network.get_node('standard cubic meter'),
                                 reservoir_cubic_meter__to__standard_cubic_meter))
     # network.addEdge(Conversion(network.getNode('standard cubic meter'), network.getNode('standard cubic foot'), standard_cubic_meter__to__standard_cubic_foot))
@@ -639,6 +643,9 @@ def _load_network():
     network.add_edge(Conversion(network.get_node('quarter'), network.get_node('stone'), quarter__to__stone))
     network.add_edge(Conversion(network.get_node('weight ounce'), network.get_node('dram'), weight_ounce__to__dram))
     network.add_edge(Conversion(network.get_node('pound'), network.get_node('weight ounce'), pound__to__weight_ounce))
+    # paths can't go through 'ounce', because it is also a volume, so the other names need their own link
+    network.add_edge(Conversion(network.get_node('wt oz'), network.get_node('weight ounce'), equality))
+    network.add_edge(Conversion(network.get_node('weight ounce'), network.get_node('wt oz'), equality))
     network.add_edge(Conversion(network.get_node('long hundredweight'), network.get_node('quarter'), long_hundredweight__to__quarter))
     network.add_edge(Conversion(network.get_node('short hundredweight'), network.get_node('pound'), short_hundredweight__to__pound))
     network.add_edge(
@@ -826,7 +833,7 @@ def _create_Frequency() -> None:
     """Create Frequency units from Time units."""
     # 1 / Time
     frequency = list(dictionary['Frequency']) if 'Frequency' in dictionary else []
-    frequency += [f"'1/{time}" for time in dictionary['Time']]
+    frequency += [f"1/{time}" for time in dictionary['Time']]
     dictionary['Frequency'] = tuple(set(frequency))
 
 @timeit
@@ -988,21 +995,37 @@ def _complete_products() -> None:
 
 
 @timeit
+def _refresh_dictionary():
+    """
+    Load the dictionary again from the source definitions, keeping the same object that other modules use.
+    A dictionary loaded from cache includes the units added while building the network, building the
+    network again from it would combine all of them once more.
+    """
+    from . import dictionaries
+    source, temperature_ratios, unitless = dictionaries._load_dictionary()
+    dictionary.clear()
+    dictionary.update(source)
+    dictionaries._all_units_cache = None
+    dictionaries._loaded_from_cache = False
+    return temperature_ratios, unitless
+
+@timeit
 def _rebuild_units():
     """Rebuild the units network and dictionaries from the source definitions."""
     logger.warning('Rebuilding units dictionary...')
-    from .dictionaries import _load_dictionary
-    dictionary, temperatureRatioConversions, unitless_names = _load_dictionary()
-    units_network = _load_network()
+    temperatureRatioConversions, unitless_names = _refresh_dictionary()
+    # update the same network that is used by the other modules
+    units_network.edges = _load_network().edges
+    units_network._edges_str = None
+    units_network.clean_memory()
+    _run_startup_create_stages(False, None)
     # load search memory now that graph is populated (rebuild path)
     if unyts_parameters_.cache_ and unyts_parameters_.memory_:
         try:
             units_network.load_memory()
         except Exception:
             logger.exception('loading memory after rebuild failed')
-    _clean_network()
-    unyts_parameters_.reload_ = True
-    unyts_parameters_.save_params()
+    _clean_network(units_network)
     return units_network, dictionary, temperatureRatioConversions, unitless_names
 
 @timeit
@@ -1023,9 +1046,10 @@ def network_to_frame():
     return frame.drop_duplicates(['source', 'target'])
 
 @timeit
-def _clean_network():
+def _clean_network(network=None):
     """Remove edges with empty conversions to clean up the network after loading from cache."""
-    units_network.edges = {k: v for k, v in units_network.edges.items() if v != ([], [])}
+    network = units_network if network is None else network
+    network.edges = {k: v for k, v in network.edges.items() if v != ([], [])}
 
 def _save_cache_async():
     """Write cache files asynchronously to avoid blocking initialization.
@@ -1034,12 +1058,14 @@ def _save_cache_async():
     initialization while files are being written. Reduces first-import
     time from ~40s to ~20s by eliminating the 19s file I/O bottleneck.
     """
+    import os
     user_folder = unyts_parameters_.get_user_folder()
     net_path = f"{user_folder}units_network.cache"
     dict_path = f"{user_folder}units_dictionary.cache"
     tmp_net = net_path + ".tmp"
     tmp_dict = dict_path + ".tmp"
 
+    network_saved = False
     # Only write the network cache once (if cloudpickle enabled)
     if _cloudpickle_:
         try:
@@ -1051,6 +1077,7 @@ def _save_cache_async():
             except Exception:
                 # Fallback to rename
                 os.rename(tmp_net, net_path)
+            network_saved = True
         except Exception:
             # Clean up temp file if exists
             try:
@@ -1073,6 +1100,11 @@ def _save_cache_async():
                 os.remove(tmp_dict)
         except Exception:
             pass
+        return
+
+    # the last one to be written, it marks the cache files as complete
+    if network_saved:
+        unyts_parameters_.save_cache_version()
 
 
 @timeit
@@ -1180,7 +1212,8 @@ def _load_complete_database():
         del os.environ['UNYTS_MAX_COMBINATIONS']
 
 # load the network into an instance of the graph database
-if not unyts_parameters_.reload_ and \
+_network_loaded = False
+if not unyts_parameters_.reload_ and unyts_parameters_.is_cache_current() and \
         isfile(f"{unyts_parameters_.get_user_folder()}units_network.cache") and \
         (not _cloudpickle_ or (_cloudpickle_ and isfile(f"{unyts_parameters_.get_user_folder()}units_dictionary.cache"))) and \
         isfile(f"{unyts_parameters_.get_user_folder()}temperature_ratio_conversions.cache") and \
@@ -1197,11 +1230,15 @@ if not unyts_parameters_.reload_ and \
         #         logger.exception('loading memory after cache load failed')
         unyts_parameters_.reload_ = False
         unyts_parameters_.save_params()
-    except:
+        _network_loaded = True
+    except Exception:
         logger.error("Failed to load from cache.")
         logger.info("Creating new dictionaries and saving them to cache...")
-        units_network, dictionary, temperatureRatioConversions, unitless_names = _rebuild_units()
-else:
+
+if not _network_loaded:
+    from . import dictionaries as _dictionaries
+    if _dictionaries._loaded_from_cache:
+        _refresh_dictionary()
     units_network = _load_network()
 
     # Adaptive execution: if running on Python 3.14+ we can use true parallel

@@ -2,6 +2,35 @@
 
 All notable changes to the unyts project are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- `t` is now the metric tonne (1000 kg), its symbol in the SI, instead of the long ton (1016.05 kg). Values given in `t` convert to results 1.6% lower than before. `LT` was added for the long ton. Both changes apply also to the C++ engine.
+- `ton` is still the long ton, but a warning is shown the first time it is used because in the US it is the short ton.
+- Conversions between different dimensions, like `m` to `m/s`, raise `NoConversionFoundError` instead of returning a number.
+- Names written in the wrong case that match units with different values, like `MPA`, raise `NoConversionFoundError` instead of using one of them at random.
+- `convert` returns Series and DataFrames with their index and column names, instead of arrays.
+- The power of a compound unit applies to all its parts: `m/day` squared is `m2/day2`. The inverse of `m/s` is `s/m`.
+- The cache files are rebuilt when the version of unyts changes, and the search memory saved by other version is not loaded automatically.
+
+### Added
+- `rcc` (reservoir cubic centimeter), linked to the other reservoir volumes.
+- `use_density` argument for `convertible`.
+- Density is also applied to rates and ratios, like `m3/day` to `kg/day`.
+
+### Fixed
+- Units with negative powers are converted to ratios, like `day-1` to `1/hour`.
+- Wrong factors: light year (60 times too small) and kilogram mass to kilogram-force (1, also in the C++ engine).
+- Inch and foot marks were ignored in units like `psi/"`; units ending in a parenthesis raised an error.
+- Rate conversions kept the previous FVF when the cache was on.
+- Percentage addition, subtraction and rounding; arithmetic of dimensionless values with other units; dates with times.
+- NumPy scalars were rejected by `convert`.
+- `reload()` had no effect, and a damaged cache file made unyts unusable.
+- The first conversion could wait 30 seconds for a cache file that did not exist, and units that are not convertible were slow to check.
+- `set_timeout(False)` made every search fail; `hybrid_BFS` could run forever.
+- unyts works when its folder is read-only, the parameters are then kept only for the session.
+- Empty entries in the GUI dialogs for density, FVF and timeout.
+
 ## [1.0.5] - 2026-10-17
 
 ### Added

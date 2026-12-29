@@ -154,6 +154,9 @@ static void test_mass() {
     CHECK_CONV(1.0,    "lb",     "kg",       0.453592,     1e-4);
     CHECK_CONV(1.0,    "ton",    "kg",       1016.047,     1e-4);   // long ton (UK)
     CHECK_CONV(1.0,    "tonne",  "kg",       1000.0,       1e-4);   // metric ton
+    CHECK_CONV(1.0,    "t",      "kg",       1000.0,       1e-9);   // metric ton, SI symbol
+    CHECK_CONV(1.0,    "LT",     "kg",       1016.0469088, 1e-9);   // long ton
+    CHECK_CONV(1.0,    "kilogram mass", "kilogram force", 1.0, 1e-9);
     CHECK_CONV(1.0,    "g",      "mg",       1000.0,       1e-6);
     CHECK_CONV(1.0,    "oz",     "g",        28.3495,      1e-3);
     CHECK_CONV(1.0,    "short ton","lb",     2000.0,       1e-4);

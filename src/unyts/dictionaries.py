@@ -131,7 +131,9 @@ StandardAirDensity = 1.225  # Kg/m3 or g/cc
 StandardEarthGravity = 9.80665  # m/s2 or 980.665 cm/s2 from
 StandardWaterDensity = 1.00  # g/cm3 because the size of the gram was originally based on the mass of a cubic centimetre of water.
 SpeedOfLight = 299792458  # m/s
-uncertain_names = ['oz', 'ounce', 'ounces', 'OZ', 'OUNCE', 'OUNCES']
+# names used for the long ton in the UK and for the short ton in the US
+ambiguous_tons = ('ton', 'tons', 'Ton', 'Tons', 'TON', 'TONS')
+uncertain_names = ['oz', 'ozs', 'ounce', 'ounces', 'OZ', 'OZS', 'OUNCE', 'OUNCES']
 
 
 # Sistema Internacional
@@ -272,7 +274,7 @@ def _load_dictionary() -> (dict, dict):
         'cubic centimeter': ('centimeter3', 'centimeter^3', 'cc', 'cm3', 'standard cubic centimeter', 'cm³', 'cm^3'),
         'standard cubic centimeter': ('scc', 'scm3', 'scm³', 'scm^3'),
         'reservoir cubic meter': ('rem3', 'REm3', 'Rem3', 'rem³', 'rem^3', 'rm3', 'RM3'),
-        'reservoir cubic centimeter': ('recc', 'recm3', 'recm³', 'recm^3'),
+        'reservoir cubic centimeter': ('recc', 'recm3', 'recm³', 'recm^3', 'rcc', 'RCC'),
         'cubic thou': ('thou3', 'thou^3', 'th3', 'th2*th', 'th*th2', 'th³', 'th^3', 'th^2*th', 'th*th^2'),
         'cubic tenth': ('tenth3', 'tenth^3', 'te3', 'te2*te', 'te*te2', 'te³', 'te^3', 'te^2*te', 'te*te^2'),
         'cubic inch': ('cubic inches', 'inche3', 'inche^3', 'in3', 'in2*in', 'in*in2', 'in³', 'in^3', 'in^2*in', 'in*in^2'),
@@ -420,7 +422,7 @@ def _load_dictionary() -> (dict, dict):
         'kilogram': ('kg',),
         'milligram': ('mg',),
         'microgram': ('ug', 'µg'),
-        'metric ton': ('Tonne',),
+        'metric ton': ('Tonne', 't'),  # 't' is the symbol accepted for use with the SI
         'g-mol': ('g-moles',),
         'Kg-mol': ('Kg-moles',),
         'pods': ('пуд', 'poods', 'pood'),
@@ -436,9 +438,8 @@ def _load_dictionary() -> (dict, dict):
         # 'hundredweight' : ('cwt',),
         'short hundredweight': ('US hundredweight', 'UScwt', 'swtUS'),
         'long hundredweight': ('UK hundredweight', 'UKcwt', 'cwt', 'swtUK'),
-        # 'ton' : ('t',),
         'short ton': ('USton', 'tonUS'),
-        'long ton': ('t', 'UKton', 'ton', 'tonUK', 'Ton'),
+        'long ton': ('LT', 'UKton', 'ton', 'tonUK', 'Ton'),
     }
     dictionary['Weight_PLURALwS_UPPER_LOWER_SPACES'] = tuple(dictionary['Weight_NAMES_REVERSE'].keys()) + \
                                                        tuple(dictionary['Weight_UK_NAMES_REVERSE'].keys()) + \
@@ -745,15 +746,19 @@ def _load_dictionary() -> (dict, dict):
     # -----------------------------------------------------------------------------
 
     if unyts_parameters_.cache_:
-        with open(unyts_parameters_.get_user_folder() + 'temperature_ratio_conversions.cache', 'wb') as f:
-            pickle_dump(temperature_ratio_conversions, f)
-        with open(unyts_parameters_.get_user_folder() + 'unitless_names.cache', 'wb') as f:
-            pickle_dump(unitless_names, f)
+        try:
+            with open(unyts_parameters_.get_user_folder() + 'temperature_ratio_conversions.cache', 'wb') as f:
+                pickle_dump(temperature_ratio_conversions, f)
+            with open(unyts_parameters_.get_user_folder() + 'unitless_names.cache', 'wb') as f:
+                pickle_dump(unitless_names, f)
+        except OSError as e:
+            logger.warning(f"Not able to save the cache files: {e}")
 
     return dictionary, temperature_ratio_conversions, unitless_names
 
 
-if not unyts_parameters_.reload_ and \
+_loaded_from_cache = False
+if not unyts_parameters_.reload_ and unyts_parameters_.is_cache_current() and \
         isfile(unyts_parameters_.get_user_folder() + 'units_dictionary.cache') and \
         isfile(unyts_parameters_.get_user_folder() + 'units_network.cache') and \
         isfile(unyts_parameters_.get_user_folder() + 'temperature_ratio_conversions.cache') and \
@@ -767,6 +772,7 @@ if not unyts_parameters_.reload_ and \
         with open(unyts_parameters_.get_user_folder() + 'unitless_names.cache', 'rb') as f:
             unitless_names = pickle_load(f)
         logger.info('units dictionary loaded from cache...')
+        _loaded_from_cache = True
     except:
         unyts_parameters_.reload_ = True
         dictionary, temperatureRatioConversions, unitless_names = _load_dictionary()
@@ -785,15 +791,14 @@ _try_load_all_units_cache = False  # Will be set by _load_all_units_cache()
 @timeit
 def _all_units():
     """Return set of all units across all categories, using cached value if available, otherwise compute and cache asynchronously."""
-    if _all_units_cache is not None:
-        return _all_units_cache
-    # Cache is being computed in background thread, wait for it
-    if not _all_units_cache_event.is_set():
+    global _all_units_cache
+    # wait only if the cache is being computed in the background thread
+    if _all_units_cache is None and _all_units_cache_thread is not None and _all_units_cache_thread.is_alive():
         _all_units_cache_event.wait(timeout=30)  # Safety timeout
-    if _all_units_cache is not None:
-        return _all_units_cache
-    # Fallback: compute if cache somehow didn't populate
-    return set([each for units in dictionary.values() for each in units])
+    if _all_units_cache is None:
+        _all_units_cache = set(each for units in dictionary.values() for each in units)
+        _all_units_cache_event.set()
+    return _all_units_cache
 
 def _cache_all_units_async():
     """Compute and cache _all_units result in background thread"""
@@ -853,4 +858,5 @@ def _load_all_units_cache():
     return False
 
 # Attempt to load _all_units cache from persistent storage at module init
-_try_load_all_units_cache = _load_all_units_cache()
+_try_load_all_units_cache = (not unyts_parameters_.reload_ and unyts_parameters_.is_cache_current()
+                             and _load_all_units_cache())

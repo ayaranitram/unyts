@@ -12,7 +12,7 @@ __all__ = ['convert', 'convertible']
 
 from .parameters import unyts_parameters_, _get_density
 from .database import units_network
-from .dictionaries import dictionary, temperatureRatioConversions, uncertain_names, collect_alias_conflicts
+from .dictionaries import dictionary, temperatureRatioConversions, uncertain_names, ambiguous_tons, collect_alias_conflicts
 from .Empty import Empty, str_Empty
 from .searches import BFS, lean_BFS, DFS, hybrid_BFS, print_path
 
@@ -107,11 +107,13 @@ def _check_ambiguous(unit: str) -> None:
     else:
         logger.warning(f"ambiguous unit '{unit}' matches {conflicts} but they are incompatible; conversion path search will not mix them.")
 from .errors import NoConversionFoundError, SearchTimeoutError
-from .helpers.unit_string_tools import split_unit as _split_unit, reduce_parentheses as _reduce_parentheses
+from .helpers.unit_string_tools import split_unit as _split_unit, reduce_parentheses as _reduce_parentheses, \
+    split_power as _split_power, join_power as _join_power
 from .helpers.logger import logger
 from .helpers.timer import timeit
 from .units.def_conversions import equality, percentage__to__fraction, fraction__to__percentage, inverse
-from functools import reduce
+from itertools import product as _combinations
+from math import isclose
 from typing import Union
 from sys import getrecursionlimit
 
@@ -133,10 +135,10 @@ except ModuleNotFoundError:
     _pandas_ = False
 
 if _numpy_ and _pandas_:
-    _numeric = (int, float, complex, ndarray, Series, DataFrame)
+    _numeric = (int, float, complex, np.number, ndarray, Series, DataFrame)
     numeric = Union[int, float, complex, ndarray, Series, DataFrame]
 elif _numpy_:
-    _numeric = (int, float, complex, ndarray)
+    _numeric = (int, float, complex, np.number, ndarray)
     numeric = Union[int, float, complex, ndarray]
 elif _pandas_:
     _numeric = (int, float, complex, Series, DataFrame)
@@ -144,6 +146,62 @@ elif _pandas_:
 else:
     _numeric = (int, float, complex)
     numeric = Union[int, float, complex]
+
+def _simplify_tokens(tokens: list) -> list:
+    """
+    Move the (token, sign) pairs with negative powers to the other side of the ratio, 'day-1' is '1/day',
+    and remove the pairs that cancel each other, like 's' in 'm*s/s'.
+    """
+    result = []
+    for token, sign in tokens:
+        base, power = _split_power(token)
+        if power < 0:
+            token, sign = _join_power(base, -power), -sign
+        if (token, -sign) in result:
+            result.remove((token, -sign))
+        else:
+            result.append((token, sign))
+    return result
+
+
+def _signed_tokens(unit: str) -> list:
+    """
+    Split a compound unit into (token, sign) pairs, where sign is 1 for the tokens
+    in the numerator and -1 for the tokens in the denominator.
+    A '/' applies only to the token that follows it: 'a/b*c' is a*c/b.
+    """
+    tokens, sign = [], 1
+    for token in _split_unit(unit):
+        if token == '/':
+            sign = -1
+        elif token == '*':
+            sign = 1
+        else:
+            tokens.append((token, sign))
+            sign = 1
+    return tokens
+
+
+def _join_tokens(tokens: list) -> str:
+    """Build a unit string from (token, sign) pairs, the reverse of _signed_tokens."""
+    unit = ''
+    for token, sign in tokens:
+        if unit == '':
+            unit = token if sign > 0 else f"1/{token}"
+        else:
+            unit += ('*' if sign > 0 else '/') + token
+    return unit
+
+
+def _memorize(from_unit: str, to_unit: str, conversion, conversion_path, fvf_reads: int):
+    """
+    Store a conversion in the search memory, unless the FVF was used to calculate it:
+    those conversions hold a constant factor that would be wrong after changing the FVF.
+    """
+    if units_network.fvf_reads == fvf_reads:
+        units_network.memory[(from_unit, to_unit)] = conversion, conversion_path
+    return conversion, conversion_path
+
 
 @timeit
 def _str2function(string: str):
@@ -288,7 +346,10 @@ def _get_pair_child(unit: str):
         return '/' in u or '*' in u
 
     # get the Unit node if the name received is string
-    unit = units_network.get_node(unit) if type(unit) is str else unit
+    if type(unit) is str:
+        if not units_network.has_node(unit):
+            return None
+        unit = units_network.get_node(unit)
 
     # get a pair of units children
     pair_child = list(filter(_operation_filter, [u.get_name() for u in units_network.children_of(unit)]))
@@ -465,22 +526,7 @@ def _get_conversion(value, from_unit, to_unit, recursion=None, use_cache:bool=No
     # canonical forms.  This handles inputs like 'RM3' when the graph only
     # contains 'rm3'.
     if conversion_path is None:
-        fu = from_unit
-        tu = to_unit
-        # attempt to match existing node names ignoring case
-        if isinstance(fu, str) and not units_network.has_node(fu):
-            match = next((n for n in units_network.list_nodes() if n.lower() == fu.lower()), None)
-            if match:
-                fu = match
-        if isinstance(tu, str) and not units_network.has_node(tu):
-            match = next((n for n in units_network.list_nodes() if n.lower() == tu.lower()), None)
-            if match:
-                tu = match
-        if (fu, tu) != (from_unit, to_unit):
-            conversion_path = _search_network(fu, tu)
-            if conversion_path is not None and conversion_path is not Empty:
-                # cache the successful path under the original case inputs
-                units_network.memory[(from_unit, to_unit)] = (_function_conversion(conversion_path), conversion_path)
+        conversion_path = _search_ignoring_case(from_unit, to_unit)
 
     # return Conversion if found in network
     if conversion_path is Empty:
@@ -494,6 +540,40 @@ def _get_conversion(value, from_unit, to_unit, recursion=None, use_cache:bool=No
     else:
         return None, None
     
+def _search_ignoring_case(from_unit: str, to_unit: str):
+    """
+    Search the network using the nodes that match the unit names when ignoring the case.
+
+    Several nodes can match the same name with very different meanings, like 'mPa'
+    and 'MPa' for 'MPA'. The path is returned only if all the possible matches give
+    the same conversion; otherwise the name is ambiguous and no path is returned.
+    """
+    def _candidates(unit):
+        """Return the names of the nodes that could represent the unit."""
+        if units_network.has_node(unit):
+            return [unit]
+        return sorted(n for n in units_network.list_nodes() if n.lower() == unit.lower())
+
+    if units_network.has_node(from_unit) and units_network.has_node(to_unit):
+        return None
+    paths = []
+    for fu, tu in _combinations(_candidates(from_unit), _candidates(to_unit)):
+        path = _search_network(fu, tu)
+        if path is Empty:
+            return Empty
+        if path is not None:
+            paths.append((fu, tu, path))
+    if len(paths) > 1:
+        # compare at two points, because some conversions have an offset
+        results = [[_function_conversion(path)(x) for x in (0.0, 1.0)] for _, _, path in paths]
+        if not all(isclose(a, b, rel_tol=1e-9) for each in results[1:] for a, b in zip(results[0], each)):
+            matches = ', '.join(f"'{fu}' to '{tu}'" for fu, tu, _ in paths)
+            logger.warning(f"conversion from '{from_unit}' to '{to_unit}' is ambiguous, it could be: {matches}. "
+                           "Please write the units with the right case.")
+            return None
+    return paths[0][2] if len(paths) > 0 else None
+
+
 @timeit
 def generations_until_common(start, end, verbose=False, max_generations_screening=25) -> list:
     """
@@ -533,9 +613,14 @@ def _get_descendants(unit:str, generations=None, get_combinations=True):
     children, children_split = set(), set()
     unit_num, unit_den = None, None
     if units_network.has_node(unit):
-        children = {unit}
+        edges = units_network.get_edges_str()
+        children, latest = {unit}, {unit}
         for g in range(generations):
-            children = children.union({each for k, v in units_network.get_edges_str().items() for each in v if k in children})
+            # only the nodes found in the previous generation can add something new
+            latest = {each for name in latest for each in edges.get(name, ())} - children
+            if len(latest) == 0:
+                break
+            children |= latest
 
     if get_combinations:
         for s in '/*':
@@ -543,8 +628,9 @@ def _get_descendants(unit:str, generations=None, get_combinations=True):
                 unit_num, unit_den = unit.split(s)
                 break
         if unit_num is not None and unit_den is not None:
-            children_num = _get_descendants(unit_num, generations)
-            children_den = _get_descendants(unit_den, generations)
+            # the parts can be only products, their combinations are not valid here and could be millions
+            children_num = _get_descendants(unit_num, generations, get_combinations=False)
+            children_den = _get_descendants(unit_den, generations, get_combinations=False)
             children_split = {f"{num}/{den}"
                               for num in {unit_num}.union(children_num)
                               for den in {unit_den}.union(children_den)
@@ -637,6 +723,130 @@ def _ratio_conversion_including_children(from_unit, to_unit, recursion=None, max
         path += 1
     return conversion, conversion_path
     
+def _convert_power(from_unit: str, to_unit: str, recursion, use_cache):
+    """
+    Return the factor to convert units raised to the same power, like 'day2' to 'hour2',
+    when the powers are not in the network but the base units are.
+    """
+    from_base, from_power = _split_power(from_unit)
+    to_base, to_power = _split_power(to_unit)
+    if from_power != to_power or from_power in (0, 1):
+        return None, None
+    conv, path = _get_conversion(1, from_base, to_base, recursion=recursion, use_cache=use_cache)
+    if conv is None or conv is Empty:
+        return conv, None
+    conv0, _ = _get_conversion(0, from_base, to_base, recursion=recursion, use_cache=use_cache)
+    if conv0 is not None and conv0 is not Empty:
+        conv = conv - conv0
+    return conv ** from_power, path + ['^', from_power]
+
+
+@timeit
+def _match_tokens(from_unit, to_unit, recursion, use_cache):
+    """
+    Convert a ratio or product of units by converting each one of its parts.
+
+    Every part of `from_unit` must be paired with a part of `to_unit` that is on the same
+    side of the division, and no part of `to_unit` can be left without a pair. If both units
+    are ratios and only the opposite sides match, like in 's/m' to 'km/h', the conversion is
+    the reciprocal of the value.
+
+    Returns
+    -------
+        (conversion, conversion_path), (Empty, None) on timeout or (None, None) if not possible
+    """
+    def _is_one(token):
+        """Return True for the parts that have no dimension, like the '1' in '1/day'."""
+        return token == '1' or token.lower() in dictionary['Dimensionless']
+
+    tokens_from = _signed_tokens(from_unit)
+    tokens_to = _signed_tokens(to_unit)
+    if len(tokens_from) == 0 or len(tokens_to) == 0:
+        return None, None
+    is_single = len(tokens_from) == 1 and len(tokens_to) == 1
+    if is_single and tokens_from[0][1] == tokens_to[0][1] == 1:
+        factor, path = _convert_power(from_unit, to_unit, recursion, use_cache)
+        if factor is Empty:
+            return Empty, None
+        if factor is not None:
+            return (lambda x: x * factor), path
+
+    def _match(tokens_from, tokens_to, side):
+        """Pair the parts of the units; side is 1 for direct conversions and -1 for reciprocals."""
+        pending = list(tokens_to)
+        factor, path = 1, []
+        for token, sign in tokens_from:
+            for each in pending:
+                if each[1] != sign * side:
+                    continue
+                conv, conv_path = _get_conversion(1, token, each[0], recursion=recursion, use_cache=use_cache)
+                if conv is Empty:
+                    return Empty, None
+                if conv is None:
+                    conv, conv_path = _convert_power(token, each[0], recursion, use_cache)
+                    if conv is Empty:
+                        return Empty, None
+                    if conv is not None:
+                        # already a factor, without offset
+                        if len(path) > 0:
+                            conv_path = [1] + conv_path
+                        factor = factor * (conv if sign > 0 else 1 / conv)
+                        path += conv_path if sign > 0 else ['/'] + conv_path
+                        pending.remove(each)
+                        break
+                    continue
+                # For ratio/compound units, use the differential (slope) of the conversion
+                # rather than the absolute value at 1.  This prevents affine conversions
+                # (gauge pressure: psig→psia adds +14.696; temperature: °C→K adds +273.15)
+                # from leaking their offset into ratio units such as psig/ft or °C/m.
+                # For pure multiplicative units conv0==0, so conv is unchanged.
+                conv0, _ = _get_conversion(0, token, each[0], recursion=recursion, use_cache=use_cache)
+                if conv0 is not None and conv0 is not Empty and conv0 != 0:
+                    conv = conv - conv0  # slope of affine conversion
+                if len(path) > 0:
+                    conv_path = [1] + conv_path
+                if sign < 0:
+                    conv = 1 / conv
+                    conv_path = ['/'] + conv_path
+                factor = factor * conv
+                path += conv_path
+                pending.remove(each)
+                break
+            else:
+                if not _is_one(token):
+                    return None, None
+        if any(not _is_one(token) for token, _ in pending):
+            return None, None
+        return factor, path
+
+    attempts = [] if is_single else [(tokens_from, tokens_to)]
+    simplified = _simplify_tokens(tokens_from), _simplify_tokens(tokens_to)
+    if simplified != (tokens_from, tokens_to) and len(simplified[0]) > 0 and len(simplified[1]) > 0:
+        attempts.append(simplified)
+    for each_from, each_to in attempts:
+        factor, path = _match(each_from, each_to, 1)
+        if factor is Empty:
+            return Empty, None
+        if factor is not None:
+            def conversion(x):
+                """Apply the conversion factor to x."""
+                return x * factor
+            return conversion, path
+
+    if '/' in from_unit and '/' in to_unit and '1' not in [token for token, _ in tokens_from + tokens_to]:
+        factor, path = _match(tokens_from, tokens_to, -1)
+        if factor is Empty:
+            return Empty, None
+        if factor is not None:
+            def conversion(x):
+                """Return the reciprocal of x, converted."""
+                try:
+                    return 1 / (x * factor)
+                except ZeroDivisionError:
+                    return float('inf')  # as NumPy does for arrays
+            return conversion, ['1/'] + path
+    return None, None
+
 @timeit
 def _converter(value, from_unit, to_unit, recursion=None, use_cache:bool=None):
     """
@@ -658,10 +868,6 @@ def _converter(value, from_unit, to_unit, recursion=None, use_cache:bool=None):
     -------
         (conversion, conversion_path)
     """
-    def _product(x, y):
-        """Product function for _str2function."""
-        return x * y
-
     # quick top-level shortcut for any representation of Volt*Farad <-> Coulomb.
     # The multiplication result from Voltage*Capacitance may produce 'V*Farad'
     # or 'Farad*V', neither of which were covered previously.  Adding them here
@@ -708,57 +914,13 @@ def _converter(value, from_unit, to_unit, recursion=None, use_cache:bool=None):
     # look for conversions of parts in ratio or product units
     if unyts_parameters_.verbose_:
         logger.debug(f"_converter: {recursion} remaining recursions, attempting to convert ratio or product of units.")
-    list_conversion = []
-    list_conversion_path = []
-    split_from = _split_unit(from_unit)
-    split_to = _split_unit(to_unit)
-    used_to = []
-    failed = False
-    for f in range(len(split_from)):
-        flag = False
-        if split_from[f] in '*/':
-            continue
-        for t in range(len(split_to)):
-            if t in used_to:
-                continue
-            if split_to[t] in '*/':
-                continue
-            conv, conv_path = _get_conversion(1, split_from[f], split_to[t], recursion=recursion, use_cache=use_cache)
-            if conv is Empty:
-                return Empty, None
-            elif conv is not None:
-                # For ratio/compound units, use the differential (slope) of the conversion
-                # rather than the absolute value at 1.  This prevents affine conversions
-                # (gauge pressure: psig→psia adds +14.696; temperature: °C→K adds +273.15)
-                # from leaking their offset into ratio units such as psig/ft or °C/m.
-                # For pure multiplicative units conv0==0, so conv is unchanged.
-                conv0, _ = _get_conversion(0, split_from[f], split_to[t], recursion=recursion, use_cache=use_cache)
-                if conv0 is not None and conv0 is not Empty and conv0 != 0:
-                    conv = conv - conv0  # slope of affine conversion
-                flag = True
-                if len(list_conversion_path) > 0:
-                    conv_path = [1] + conv_path
-                if (f > 0 and split_from[f - 1] == '/') or (t > 0 and split_to[t - 1] == '/'):
-                    conv = 1 / conv
-                    conv_path = ['/'] + conv_path
-                list_conversion.append(conv)
-                list_conversion_path.append(conv_path)
-                used_to.append(t)
-                break
-        if not flag:
-            failed = True
-            break
-    if len(list_conversion) > 0 and not failed:
-        conversion_factor = reduce(_product, list_conversion)
-        conversion_path = [node for path in list_conversion_path for node in path]
-        def conversion(x):
-            """Apply the conversion factor to x."""
-            return x * conversion_factor
-        units_network.memory[(from_unit, to_unit)] = conversion, conversion_path
-        if value is None:
-            return units_network.memory[(from_unit, to_unit)]
-        else:
-            return value * conversion_factor, conversion_path
+    fvf_reads = units_network.fvf_reads
+    conversion, conversion_path = _match_tokens(from_unit, to_unit, recursion, use_cache)
+    if conversion is Empty:
+        return Empty, None
+    if conversion is not None:
+        _memorize(from_unit, to_unit, conversion, conversion_path, fvf_reads)
+        return (conversion, conversion_path) if value is None else (conversion(value), conversion_path)
 
     # look for one-to-pair conversion path
     if ('/' in to_unit or '*' in to_unit) and ('/' not in from_unit and '*' not in from_unit):
@@ -773,9 +935,9 @@ def _converter(value, from_unit, to_unit, recursion=None, use_cache:bool=None):
                 def conversion(x):
                     """Apply the conversion from from_unit to to_unit."""
                     return pair_conversion(base_conversion(x))
-                units_network.memory[(from_unit, to_unit)] = conversion, conversion_path
+                _memorize(from_unit, to_unit, conversion, conversion_path, fvf_reads)
                 if value is None:
-                    return units_network.memory[(from_unit, to_unit)]
+                    return conversion, conversion_path
                 else:
                     return conversion(value), conversion_path
 
@@ -792,9 +954,9 @@ def _converter(value, from_unit, to_unit, recursion=None, use_cache:bool=None):
                 def conversion(x):
                     """Apply the conversion from from_unit to to_unit."""
                     return final_conversion(pair_conversion(x))
-                units_network.memory[(from_unit, to_unit)] = conversion, conversion_path
+                _memorize(from_unit, to_unit, conversion, conversion_path, fvf_reads)
                 if value is None:
-                    return units_network.memory[(from_unit, to_unit)]
+                    return conversion, conversion_path
                 else:
                     return conversion(value), conversion_path
 
@@ -803,10 +965,10 @@ def _converter(value, from_unit, to_unit, recursion=None, use_cache:bool=None):
         if unyts_parameters_.verbose_:
             logger.debug(f"_converter: {recursion} remaining recursions, looking for pair-to-pair conversion path considering children")
         conversion, conversion_path = _ratio_conversion_including_children(from_unit, to_unit, recursion=recursion)
-        if conversion is not None:        
-            units_network.memory[(from_unit, to_unit)] = conversion, conversion_path
+        if conversion is not None:
+            _memorize(from_unit, to_unit, conversion, conversion_path, fvf_reads)
             if value is None:
-                return units_network.memory[(from_unit, to_unit)]
+                return conversion, conversion_path
             else:
                 return conversion(value), conversion_path
 
@@ -814,6 +976,53 @@ def _converter(value, from_unit, to_unit, recursion=None, use_cache:bool=None):
         logger.debug(f"_converter: {recursion} remaining recursions, no conversion found")
     units_network.memory[(from_unit, to_unit)] = None, None
     return None, None
+
+def _clean_unit_name(unit: str) -> str:
+    """
+    Remove the spaces, quotes and parentheses that enclose the whole unit name.
+
+    Quotes and parentheses that belong to the unit are kept, like the inch mark
+    in 'psi/"' or the last parenthesis in 'kg/(m*s)'.
+    """
+    def _encloses_all(text):
+        """Return True if the first parenthesis is closed by the last character."""
+        depth = 0
+        for i, c in enumerate(text):
+            depth += (c == '(') - (c == ')')
+            if depth == 0:
+                return i == len(text) - 1
+        return False
+
+    unit = unit.strip()
+    while len(unit) > 1:
+        if unit[0] in '"\'' and unit[-1] == unit[0] and unit[0] not in unit[1:-1] \
+                and (unit[1:-1].strip() == '' or any(c not in ' */' for c in unit[1:-1])):
+            unit = unit[1:-1].strip()
+        elif unit[0] == '(' and _encloses_all(unit):
+            unit = unit[1:-1].strip()
+        else:
+            break
+    # forgive a stray parenthesis at the ends of the name
+    if unit.count('(') != unit.count(')'):
+        stripped = unit.strip('( )')
+        if stripped.count('(') == stripped.count(')'):
+            unit = stripped
+    return unit
+
+_warned_tons = set()  # to show the warning only once for each name
+
+
+def _warn_ambiguous_ton(unit: str) -> None:
+    """Warn that 'ton' is used as the long ton, because it is the short ton in the US."""
+    if 'ton' not in unit.lower():
+        return
+    for name in _split_unit(unit):
+        name = name.strip(' ()')
+        if name in ambiguous_tons and name not in _warned_tons:
+            _warned_tons.add(name)
+            logger.warning(f"'{name}' is taken as the long ton (UK, 1016.05 kg). To avoid the ambiguity use "
+                           "'long ton' or 'LT', 'short ton' or 'USton' (907.18 kg), 'metric ton' or 't' (1000 kg).")
+
 
 @timeit
 def _clean_input(value: numeric, from_unit: str, to_unit: str_Empty) -> (numeric, str, str):
@@ -837,7 +1046,7 @@ def _clean_input(value: numeric, from_unit: str, to_unit: str_Empty) -> (numeric
         if to_unit is Empty or to_unit == 'Empty':
             from_unit, to_unit = value.unit, from_unit
         value = value.get_value()
-    if _numpy_ and hasattr(value, '__iter__') and type(value) is not np.array:
+    if _numpy_ and hasattr(value, '__iter__') and not isinstance(value, _numeric):
         value = np.array(value)
     elif not _numpy_ and type(value) in [list, tuple]:
         raise TypeError("Can't operate with list or tuple without NumPy. `value` can not be a list or tuple.")
@@ -848,10 +1057,8 @@ def _clean_input(value: numeric, from_unit: str, to_unit: str_Empty) -> (numeric
     if isinstance(to_unit, Unit):
         to_unit = to_unit.get_unit()
 
-    if isinstance(from_unit, str) and from_unit not in ('"', "'"):
-        from_unit = from_unit.strip("( ')").strip('( ")').strip("'")
-    elif isinstance(from_unit, str):
-        from_unit = from_unit.strip("( )")
+    if isinstance(from_unit, str):
+        from_unit = _clean_unit_name(from_unit)
     elif from_unit is None:
         from_unit = 'None'
     elif _numpy_ and isinstance(from_unit, float) and np.isnan(from_unit):
@@ -861,16 +1068,17 @@ def _clean_input(value: numeric, from_unit: str, to_unit: str_Empty) -> (numeric
 
     if to_unit is Empty or to_unit == 'Empty':
         raise TypeError("convert() missing 1 required positional argument: 'to_unit'")
-    if isinstance(to_unit, str) and to_unit not in ('"', "'"):
-        to_unit = to_unit.strip("( ')").strip('( ")').strip("'")
-    elif isinstance(to_unit, str):
-        to_unit = to_unit.strip("( )")
+    if isinstance(to_unit, str):
+        to_unit = _clean_unit_name(to_unit)
     elif to_unit is None:
         to_unit = 'None'
     elif _numpy_ and isinstance(to_unit, float) and np.isnan(to_unit):
         to_unit = 'None'
     else:
         raise TypeError(f"'to_unit' must be string, not {type(to_unit)}, like {to_unit}")
+
+    _warn_ambiguous_ton(from_unit)
+    _warn_ambiguous_ton(to_unit)
 
     if unyts_parameters_.reduce_parentheses_:
         from_unit = _reduce_parentheses(from_unit)
@@ -975,9 +1183,68 @@ def _density_conversion(value: numeric, from_unit: str, to_unit: str, use_cache:
             conv = value / this_units_density
         conv_path = ['/', this_units_density]
     else:
-        conv, conv_path = None, None
+        conv, conv_path = _density_conversion_of_ratios(value, from_unit, to_unit, use_cache=use_cache)
 
     return conv, conv_path
+
+def _density_conversion_of_ratios(value: numeric, from_unit: str, to_unit: str, use_cache:bool=None):
+    """
+    Helper function to use the density in ratios or products of units, like 'm3/day' to 'kg/day'.
+    A volume and a weight on the same side of both units are exchanged using the density,
+    and then the rest of the parts are converted as usual.
+
+    Returns
+    -------
+    (conv, conv_path): (numeric or function, list) or (None, None)
+        a conversion and the conversion path, if found.
+    """
+    if not any(c in unit for unit in (from_unit, to_unit) for c in '*/'):
+        # rates can be written as a single word, like 'stbd'
+        if from_unit not in dictionary['Rate']:
+            return None, None
+    if from_unit in dictionary['Rate'] and '/' not in from_unit:
+        from_pair = _get_pair_child(from_unit)
+        if from_pair is None:
+            return None, None
+        to_pair, _ = _converter(1, from_unit, from_pair, use_cache=use_cache)
+        if to_pair is Empty:
+            return Empty, None
+        if to_pair is None:
+            return None, None
+    else:
+        from_pair, to_pair = from_unit, 1
+
+    tokens_from = _signed_tokens(from_pair)
+    for i, (token_from, sign) in enumerate(tokens_from):
+        for token_to, sign_to in _signed_tokens(to_unit):
+            if sign != sign_to or token_from in uncertain_names or token_to in uncertain_names:
+                continue
+            if token_from in dictionary['Volume'] and token_to in dictionary['Weight']:
+                power, density_unit = 1, f"{token_to}/{token_from}"
+            elif token_from in dictionary['Weight'] and token_to in dictionary['Volume']:
+                power, density_unit = -1, f"{token_from}/{token_to}"
+            else:
+                continue
+            factor, _ = _converter(_get_density(), 'g/cm3', density_unit, use_cache=use_cache)
+            if factor is Empty:
+                return Empty, None
+            if factor is None:
+                continue
+            exchanged = _join_tokens(tokens_from[:i] + [(token_to, sign)] + tokens_from[i + 1:])
+            rest, _ = _converter(1, exchanged, to_unit, use_cache=use_cache)
+            if rest is Empty:
+                return Empty, None
+            if rest is None:
+                continue
+            factor = to_pair * rest * factor ** (power * sign)
+            if value is None:
+                def conv(x):
+                    """Density conversion function."""
+                    return x * factor
+            else:
+                conv = value * factor
+            return conv, ['*', factor]
+    return None, None
 
 @timeit
 def _search_network(from_unit, to_unit, algorithm:str=None):
@@ -1030,7 +1297,7 @@ def _search_network(from_unit, to_unit, algorithm:str=None):
     return conversion_path
 
 @timeit
-def convertible(from_unit: str, to_unit: str, use_cache:bool=None) -> bool:
+def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:bool=True) -> bool:
     """
     Returns True if a conversion path from `from_unit` to `to_unit` is found, otherwise returns False.
 
@@ -1040,6 +1307,9 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None) -> bool:
     to_unit: str, Unit or None
     use_cache: bool
         Set to False to ignore cached searches, and repeat the search.
+    use_density: bool
+        Set to False to check only units of the same dimension, without using the density to
+        convert between volume and mass.
 
     Returns
     -------
@@ -1052,6 +1322,9 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None) -> bool:
         from_unit = from_unit.get_unit()
     if isinstance(to_unit, Unit):
         to_unit = to_unit.get_unit()
+    # missing units are named 'None', as in convert
+    from_unit = 'None' if from_unit is None or from_unit != from_unit else from_unit
+    to_unit = 'None' if to_unit is None or to_unit != to_unit else to_unit
 
     try:
         if (
@@ -1067,15 +1340,29 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None) -> bool:
             native.global_graph().fvf = unyts_parameters_.fvf_
             return native.convertible(from_unit, to_unit)
 
+        use_memory = unyts_parameters_.cache_ if use_cache is None else use_cache
+        request = (from_unit, to_unit, use_density)
+        if use_memory and request in units_network.not_convertible:
+            return False
+
+        # volume and mass are convertible using the density
+        if use_density:
+            conv, _ = _density_conversion(1, from_unit, to_unit, use_cache=use_cache)
+            if conv is not None and conv is not Empty:
+                return True
+
         # First attempt: try fast path (cache-enabled by default)
+        units_network.previous = []
         conv, _ = _converter(1, from_unit, to_unit, use_cache=use_cache)
         if conv is not None and conv is not Empty:
             return True
 
         # If first attempt failed due transient graph warmup states, retry with a cache bypass.
-        from .database import units_network
         units_network.previous = []
         conv, _ = _converter(1, from_unit, to_unit, use_cache=False)
+        if conv is None and use_memory:
+            # remember it, unless the search was stopped by the timeout
+            units_network.not_convertible.add(request)
         return False if (conv is None or conv is Empty) else True
     except NoConversionFoundError:
         return False
@@ -1140,6 +1427,10 @@ def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
         else:
             return Empty
 
+    if conv is value and hasattr(conv, 'copy'):
+        # nothing to convert, return a copy because changing the result must not change the input
+        conv = conv.copy()
+
     unyts_parameters_.last_path_str = '' if conv_path is None else print_path(conv_path)
     if print_conversion_path:
         logger.info(f"converting from '{from_unit}' to '{to_unit}':\n {unyts_parameters_.last_path_str}")
@@ -1178,7 +1469,10 @@ def convert_for_SimPandas(value: numeric, from_unit: str, to_unit: str,
     conv = None
     print_conversion_path = bool(print_conversion_path)
     if convertible(from_unit, to_unit):
-        conv, conv_path = _converter(value, from_unit, to_unit, use_cache=use_cache)
+        units_network.previous = []
+        conv, conv_path = _density_conversion(value, from_unit, to_unit, use_cache=use_cache)
+        if conv is None:
+            conv, conv_path = _converter(value, from_unit, to_unit, use_cache=use_cache)
     if print_conversion_path and conv is not None and conv is not Empty:
         logger.info(f"converting from '{from_unit}' to '{to_unit}':\n {print_path(conv_path)}")
     elif print_conversion_path and conv is None:

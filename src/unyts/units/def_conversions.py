@@ -317,10 +317,10 @@ def parsec__to__astronomical_unit(parsec):
 def light_year__to__meter(light_year):
     """"
     conversion of lambda: 
-      d: d * SpeedOfLight * 365.25 * 24 * 60
+      d: d * SpeedOfLight * 365.25 * 24 * 60 * 60
     """
     d = light_year
-    return d * SpeedOfLight * 365.25 * 24 * 60
+    return d * SpeedOfLight * 365.25 * 24 * 60 * 60
 
 def scandinavian_mile__to__kilometer(scandinavian_mile):
     """
@@ -618,6 +618,14 @@ def reservoir_cubic_meter__to__reservoir_barrel(reservoir_cubic_meter):
     """
     v = reservoir_cubic_meter
     return v * 6.289814
+
+def reservoir_cubic_meter__to__reservoir_cubic_centimeter(reservoir_cubic_meter):
+    """
+    Converts a value from reservoir cubic meter to reservoir cubic centimeter.
+      v: v * 1000000
+    """
+    v = reservoir_cubic_meter
+    return v * 1000000
 
 def reservoir_cubic_meter__to__standard_cubic_meter(reservoir_cubic_meter):
     """"
@@ -920,18 +928,20 @@ def pound__to__gram(pound):
 def kilogram_mass__to__kilogram_force(kilogram_mass):
     """"
     conversion of lambda: 
-      f: f * StandardEarthGravity
+      f: f
+    A mass of one kilogram weights one kilogram-force under the standard gravity.
     """
     f = kilogram_mass
-    return f * StandardEarthGravity
+    return f
 
 def kilogram_force__to__kilogram_mass(kilogram_force):
     """"
     conversion of lambda: 
-      f: f / StandardEarthGravity
+      f: f
+    A mass of one kilogram weights one kilogram-force under the standard gravity.
     """
     f = kilogram_force
-    return f / StandardEarthGravity
+    return f
 
 def kilogram_force__to__Newton(kilogram_force):
     """"

@@ -2,6 +2,18 @@
 
 ---
 
+## Unreleased
+
+### ⚠️ Results that change
+- **`t` is now the metric tonne (1000 kg).** It was the long ton (1016.05 kg), so values given in `t`, or in units like `t/day` and `t/m3`, convert to results 1.6% lower than before. Use the new `LT` (or `long ton`) if you need the long ton. The C++ engine has the same change.
+- **`ton` is still the long ton**, but a warning is shown the first time it is used, because in the US it is the short ton (907.18 kg). Use `LT`, `USton` or `t` to avoid the ambiguity.
+- `light year` was 60 times too small, and one kilogram of mass is now one kilogram-force.
+- Conversions that returned a wrong number now raise `NoConversionFoundError`: units of different dimensions (`m` to `m/s`) and names in the wrong case that could be several units (`MPA`).
+
+See `CHANGELOG.md` for the complete list.
+
+---
+
 ## v1.0.5 — October 17, 2026
 
 Covers everything since v1.0.2 (the intermediate 1.0.3 and 1.0.4 builds were never published).

@@ -15,10 +15,27 @@ from unyts import unyts_parameters_
 from .Empty import Empty
 from .helpers.logger import logger
 from .helpers.timer import timeit
+from .dictionaries import uncertain_names
 
-import os
-from multiprocessing import Process
 from threading import Thread
+from time import sleep
+
+_uncertain_names = frozenset(uncertain_names)
+
+
+def _is_uncertain(node) -> bool:
+    """Return True if the node name is shared by units of different dimensions, like 'oz'."""
+    return str(node) in _uncertain_names
+
+
+def _crosses_uncertain(path, next_node) -> bool:
+    """
+    Return True if `next_node` would make the path go through an uncertain name.
+
+    An uncertain name can be the start or the end of a path, but going through it would
+    join units of different dimensions, like volume and weight through 'ounce'.
+    """
+    return _is_uncertain(path[-1]) and not _is_uncertain(next_node) and not all(map(_is_uncertain, path))
 
 @timeit
 def BFS(graph, start, end, verbose=False) -> list:
@@ -60,7 +77,7 @@ def BFS(graph, start, end, verbose=False) -> list:
             return conv_path
         path_queue += [conv_path + [next_node]
                        for next_node in graph.children_of(last_node)
-                       if next_node not in conv_path]
+                       if next_node not in conv_path and not _crosses_uncertain(conv_path, next_node)]
 
 def DFS(graph, start, end, verbose=False, branch_depht=25) -> list:
     """
@@ -81,15 +98,15 @@ def DFS(graph, start, end, verbose=False, branch_depht=25) -> list:
     """
     from unyts.converter import _get_descendants
     branch_depht = unyts_parameters_.generations_limit() if branch_depht is None else branch_depht
-    def dfs_(graph, node, visited, path_queue):
-        """Recursive function to perform DFS."""
+    def dfs_(graph, node, visited, path_queue, trail):
+        """Recursive function to perform DFS. The trail is the full path from `start` to `node`."""
         visited.add(node)
         for child in graph.children_of(node):
             if not unyts_parameters_.is_intime():
                 path_queue.append(Empty)
                 break
             this_path = []
-            if child in visited:
+            if child in visited or _crosses_uncertain(trail, child):
                 continue
             if end.get_name() not in _get_descendants(child.get_name(), branch_depht):
                 continue
@@ -98,14 +115,14 @@ def DFS(graph, start, end, verbose=False, branch_depht=25) -> list:
                 if child is end:
                     return path_queue + this_path
                 else:
-                    this_path = dfs_(graph, child, visited, this_path)
+                    this_path = dfs_(graph, child, visited, this_path, trail + [child])
                     if end in this_path:
                         path_queue += this_path
                         break
         return path_queue
     path_queue = [start]
     visited = set()
-    path_queue = dfs_(graph, start, visited, path_queue)
+    path_queue = dfs_(graph, start, visited, path_queue, [start])
     if end in path_queue:
         return path_queue
     if Empty in path_queue:
@@ -149,14 +166,19 @@ def lean_BFS(graph, start, end, verbose=False, max_generations_screening=25) -> 
     from unyts.converter import _get_descendants
     max_generations_screening = unyts_parameters_.generations_limit() if max_generations_screening is None else max_generations_screening
     generations_list = [g for g in [0, 1, 2, 3, 4, 5, 7, 10, 13, 16, 20, 25, 30, 40, 50] if g < max_generations_screening] + [max_generations_screening]
-    selection = set()
+    selection, sizes = set(), None
     for generations in generations_list:
         generations += 1
-        start_descendants = _get_descendants(start.get_name(), generations)
-        end_descendants = _get_descendants(end.get_name(), generations)
+        # a path can go only through nodes of the network, the combinations of units are not useful here
+        start_descendants = _get_descendants(start.get_name(), generations, get_combinations=False)
+        end_descendants = _get_descendants(end.get_name(), generations, get_combinations=False)
         selection = start_descendants.intersection(end_descendants)
         if len(selection) > 0:
             break
+        if (len(start_descendants), len(end_descendants)) == sizes:
+            # all the descendants were found already, so there is no path
+            return None
+        sizes = len(start_descendants), len(end_descendants)
     selection = selection.union({node for each in selection for node in _get_descendants(each, generations, get_combinations=False)})
     selected_edges = {k: v for k, v in graph.edges.items() if k.get_name() in selection}
     if len(selected_edges) > 0:
@@ -184,15 +206,23 @@ class SerialRun(object):
 
 @timeit
 def _bfs(results, graph, start, end, verbose=False):
-    """Execute BFS and store result in results dict."""
-    results['bfs'] = BFS(graph, start, end, verbose=verbose)
+    """Execute BFS and store result in results dict, None if the search fails."""
+    try:
+        results['bfs'] = BFS(graph, start, end, verbose=verbose)
+    except Exception:
+        logger.exception("BFS search failed.")
+        results['bfs'] = None
     return results['bfs']
 
 @timeit
 def _lean_bfs(results, graph, start, end, verbose=False, max_generations_screening=25):
-    """Execute lean_BFS and store result in results dict."""
-    results['lean_bfs'] = lean_BFS(graph, start, end, verbose=verbose,
-                                   max_generations_screening=max_generations_screening)
+    """Execute lean_BFS and store result in results dict, None if the search fails."""
+    try:
+        results['lean_bfs'] = lean_BFS(graph, start, end, verbose=verbose,
+                                       max_generations_screening=max_generations_screening)
+    except Exception:
+        logger.exception("lean_BFS search failed.")
+        results['lean_bfs'] = None
     return results['lean_bfs']
 
 @timeit
@@ -215,23 +245,12 @@ def hybrid_BFS(graph, start, end, verbose=False, max_generations_screening=25) -
     shortest_path: list
     """
 
-    if unyts_parameters_.parallel_ and unyts_parameters_.multiprocessing_:
-        runner = Process
-    elif unyts_parameters_.parallel_ and unyts_parameters_.threading_:
-        runner = Thread
-    elif not unyts_parameters_.parallel_:
-        runner = SerialRun
-    elif unyts_parameters_.parallel_ and not unyts_parameters_.threading_ and not unyts_parameters_.multiprocessing_:
-        raise ModuleNotFoundError("Neither threading or multiprocessing modules are available.")
-    else:
-        raise NotImplementedError("No option defined for parallel processing.")
-
-    from .database import units_network
+    # threads are used also when multiprocessing is selected: other processes can't share
+    # the results dictionary, and copying the network to them takes longer than the search.
+    runner = Thread if unyts_parameters_.parallel_ else SerialRun
 
     verbose_ = verbose and unyts_parameters_.verbose_details_ > 0
     results_ = {'bfs': '', 'lean_bfs': ''}
-    pythonwarnings = os.environ["PYTHONWARNINGS"] if "PYTHONWARNINGS" in os.environ else "default"
-    os.environ["PYTHONWARNINGS"] = "ignore"
 
     runner_lean_bfs = runner(target=_lean_bfs,
                              args=(results_, graph, start, end, verbose_, max_generations_screening))
@@ -257,12 +276,16 @@ def hybrid_BFS(graph, start, end, verbose=False, max_generations_screening=25) -
         elif results_['bfs'] is None and results_['lean_bfs'] is None:
             _running = False
             _return = None
+        elif runner is SerialRun:
+            # both searches are over, nothing else to wait for
+            _running = False
+            _return = None
+        elif not unyts_parameters_.is_intime():
+            _running = False
+            _return = Empty
+        else:
+            sleep(0.0005)
 
-    if unyts_parameters_.parallel_ and unyts_parameters_.multiprocessing_:
-        runner_bfs.terminate()
-        runner_lean_bfs.terminate()
-
-    os.environ["PYTHONWARNINGS"] = pythonwarnings
     return _return
 
 @timeit

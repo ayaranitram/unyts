@@ -8,8 +8,10 @@ Created on Sat Oct 24 15:57:27 2020
 
 __version__ = '0.5.2'
 __release__ = 20230118
-__all__ = ['split_ratio', 'split_product', 'split_unit', 'reduce_parentheses', 'reduce_units']
+__all__ = ['split_ratio', 'split_product', 'split_unit', 'split_power', 'join_power', 'power_of_unit',
+           'reduce_parentheses', 'reduce_units']
 
+from re import split, match, fullmatch
 from .multi_split import multi_split
 
 
@@ -30,36 +32,91 @@ def split_unit(unit: str) -> list:
                        remove=None)
 
 
+def split_power(unit: str) -> tuple:
+    """Split a single unit into its name and its power: 'day2' -> ('day', 2), 'm0.5' -> ('m', 0.5), 'm' -> ('m', 1)."""
+    found = fullmatch(r'(.*[^\d.+-])([+-]?\d+(?:\.\d+)?)', unit.strip())
+    if found is None:
+        return unit.strip(), 1
+    power = float(found.group(2))
+    return found.group(1), int(power) if power == int(power) else power
+
+
+def join_power(base: str, power) -> str:
+    """Write a unit raised to a power, the reverse of split_power."""
+    # the rounding removes the noise from fractional powers, like 0.1 + 0.2
+    power = round(power, 9)
+    power = int(power) if power == int(power) else power
+    return base if power == 1 else f"{base}{power}"
+
+
+def power_of_unit(unit: str, power) -> str:
+    """Raise every part of a product or ratio of units to a power: 'm/day' to the power of 2 is 'm2/day2'."""
+    result, sign = [[], []], 0
+    for token in map(str.strip, split_unit(unit)):
+        if token in ('*', '/'):
+            sign = int(token == '/')
+            continue
+        if token != '1':
+            base, base_power = split_power(token)
+            # a negative power moves the unit to the other side of the ratio
+            total = base_power * abs(power)
+            result[sign if power > 0 else 1 - sign].append(join_power(base, total))
+        sign = 0
+    return '/'.join(['*'.join(result[0]) or '1'] + result[1])
+
+
 def reduce_parentheses(unit: str) -> str:
     """Reduces parentheses in a unit string by removing redundant ones."""
     if '(' not in unit and ')' not in unit:
         return unit
     elif unit.count('(') > unit.count(')'):
-        raise ValueError("closing parenthesis without opening parenthesis")
-    elif unit.count('(') < unit.count(')'):
         raise ValueError("opening parenthesis without closing parenthesis")
+    elif unit.count('(') < unit.count(')'):
+        raise ValueError("closing parenthesis without opening parenthesis")
     for o in ['^', '**', '+', '-']:
         if o in unit:
             print("not implemented to remove parenthesis when ' + o + ' is in the unit string")
             return unit
 
-    unit_split = multi_split(unit,
-                             sep=('+', '-', '*', '/', '^', '**', '(', ')'),
-                             remove=' ')
-    result, inv, inp, ii, pa = [], False, False, 0, 0
-    while ii < len(unit_split):
-        if unit_split[ii] in '*/' and inp and inv:
-            result.append('*' if unit_split[ii] == '/' else '/')
-        elif unit_split[ii] not in '()':
-            result.append(unit_split[ii])
-        if unit_split[ii] == '/' and unit_split[ii + 1] == '(':
-            inv = not inv
-        elif unit_split[ii] == '(':
-            inp, pa = True, pa + 1
-        elif unit_split[ii] == ')':
-            inp, pa = False, pa - 1
-        ii += 1
-    return ''.join(result)
+    # the power of a parenthesis applies to every unit inside it
+    position = unit.find('(')
+    while position >= 0:
+        depth, end = 0, position
+        for end in range(position, len(unit)):
+            depth += (unit[end] == '(') - (unit[end] == ')')
+            if depth == 0:
+                break
+        power = match(r'\s*(\d+(?:\.\d+)?)\s*(?=[*/)]|$)', unit[end + 1:])
+        if depth == 0 and power is not None:
+            inside = power_of_unit(reduce_parentheses(unit[position + 1:end]), float(power.group(1)))
+            unit = f"{unit[:position]}({inside}){unit[end + 1 + power.end():]}"
+        position = unit.find('(', position + 1)
+
+    # the sign of each open parenthesis: -1 if it is dividing, 1 if it is multiplying
+    signs = [1]
+    result, operator, previous = '', '*', ''
+    for token in filter(None, map(str.strip, split(r'([*/()])', unit))):
+        if token == '(':
+            signs.append(-signs[-1] if operator == '/' else signs[-1])
+            operator = '*'
+        elif token == ')':
+            if len(signs) == 1:
+                raise ValueError("closing parenthesis without opening parenthesis")
+            signs.pop()
+        elif token in '*/':
+            operator = token
+        elif previous == ')':
+            # something that is not a power after the parenthesis
+            return unit
+        else:
+            sign = -signs[-1] if operator == '/' else signs[-1]
+            if result == '':
+                result = token if sign > 0 else f"1/{token}"
+            else:
+                result += ('*' if sign > 0 else '/') + token
+            operator = '*'
+        previous = token
+    return result
 
 
 def reduce_units(unit: str, raise_error=False) -> str:

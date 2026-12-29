@@ -149,8 +149,9 @@ double pound__to__kilogram(double w)                { return w * 45359237.0 / 10
 double pound__to__gram(double w)                    { return w * 45359237.0 / 100000.0; }
 
 // ── Force ─────────────────────────────────────────────────────────────────────
-double kilogram_mass__to__kilogram_force(double f)  { return f * kStandardEarthGravity; }
-double kilogram_force__to__kilogram_mass(double f)  { return f / kStandardEarthGravity; }
+// one kilogram of mass weights one kilogram-force under the standard gravity
+double kilogram_mass__to__kilogram_force(double f)  { return f; }
+double kilogram_force__to__kilogram_mass(double f)  { return f; }
 double kilogram_force__to__Newton(double f)         { return f * kStandardEarthGravity; }
 double Dyne__to__Newton(double f)                   { return f * 1e-5; }
 double Newton__to__Dyne(double f)                   { return f * 1e5; }

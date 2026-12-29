@@ -20,7 +20,7 @@ from unyts import __version__ as unyts_version
 from .converter import convert
 from .dictionaries import _all_units
 from .errors import NoConversionFoundError, NoFVFError, SearchTimeoutError
-from .parameters import unyts_parameters_  # set_density
+from .parameters import unyts_parameters_, _default_params  # set_density
 from .database import save_memory, load_memory, clean_memory, delete_cache, units_network  # set_fvf
 from .helpers.logger import logger
 import pathlib, os
@@ -460,13 +460,15 @@ def start_gui():
                                                 initialvalue=current_value)
             if user_input is None:
                 break
-            if len(user_input) == 0:
-                fvf = False
+            if len(user_input.strip()) == 0:
+                fvf = _default_params()['fvf']
+                msg = f"FVF reset to {fvf} vol/vol."
             elif len(user_input.split()) == 1:
                 try:
                     user_input = get_number(user_input)
                     if user_input > 0:
                         fvf = user_input
+                        msg = f"FVF set as {fvf} vol/vol."
                 except:
                     pass
             elif len(user_input.split()) == 2:
@@ -480,8 +482,9 @@ def start_gui():
                             units_network.set_fvf(1)
                             unyts_parameters_.fvf_ = 1
                             fvf = convert(user_input, unit, 'sm3/sm3')
+                            msg = f"FVF {user_input} {unit} converted to {fvf} vol/vol"
                         except NoConversionFoundError:
-                            unyts_gui._display_path(error="FVF units {unit} are not valid.")
+                            unyts_gui._display_path(error=f"FVF units {unit} are not valid.")
                             units_network.set_fvf(prev_fvf_)
                             unyts_parameters_.fvf_ = prev_fvf_
                 except:
@@ -490,10 +493,7 @@ def start_gui():
             units_network.set_fvf(fvf)
             unyts_parameters_.fvf_ = fvf
             unyts_parameters_.save_params()
-            if user_input == fvf:
-                unyts_parameters_.last_path_str = f"FVF set as {fvf} vol/vol."
-            else:
-                unyts_parameters_.last_path_str = f"FVF {user_input} {unit} converted to {fvf} vol/vol"
+            unyts_parameters_.last_path_str = msg
             unyts_gui.repeat_search.select()
         else:
             unyts_parameters_.last_path_str = "nothing changed"
@@ -512,13 +512,15 @@ def start_gui():
                                                 initialvalue=current_value)
             if user_input is None:
                 break
-            if len(user_input) == 0:
-                density = False
+            if len(user_input.strip()) == 0:
+                density = _default_params()['density']
+                msg = f"density reset to {density} g/cm³."
             elif len(user_input.split()) == 1:
                 try:
                     user_input = get_number(user_input)
                     if user_input > 0:
                         density = user_input
+                        msg = f"density set as {density} g/cm³."
                 except:
                     pass
             elif len(user_input.split()) == 2:
@@ -528,6 +530,7 @@ def start_gui():
                     if user_input > 0:
                         try:
                             density = convert(user_input, unit, 'g/cm3')
+                            msg = f"density {user_input} {unit} converted to {density} g/cm³"
                         except NoConversionFoundError:
                             unyts_gui._display_path(error=f"density units {unit} are not valid.")
                 except:
@@ -535,10 +538,7 @@ def start_gui():
         if density is not None:
             unyts_parameters_.density_ = density
             unyts_parameters_.save_params()
-            if user_input == density:
-                unyts_parameters_.last_path_str = f"density set as {density} g/cm³."
-            else:
-                unyts_parameters_.last_path_str = f"density {user_input} {unit} converted to {density} g/cm³"
+            unyts_parameters_.last_path_str = msg
             unyts_gui.repeat_search.select()
         else:
             unyts_parameters_.last_path_str = "nothing changed"
@@ -559,13 +559,15 @@ def start_gui():
                                                 initialvalue=current_value)
             if user_input is None:
                 break
-            if len(user_input) == 0 or user_input.lower() in ('none', 'false', 'unlimited'):
+            if user_input.strip().lower() in ('', 'none', 'false', 'unlimited'):
                 timeout = -1
+                msg = "search time set unlimited."
             elif len(user_input.split()) == 1:
                 try:
                     user_input = get_number(user_input)
                     if user_input > 0:
-                        timeout = user_input
+                        timeout = max(1, round(user_input))
+                        msg = f"timeout set as {timeout} seconds."
                 except:
                     pass
             elif len(user_input.split()) == 2:
@@ -573,25 +575,24 @@ def start_gui():
                 try:
                     user_input = get_number(user_input)
                 except:
-                    pass
-                if user_input <= 0 or unit.lower() in ('second', 's', 'ss', 'sec', 'seconds', 'secs'):
-                    unit = 'second'
-                    timeout = user_input
+                    continue
+                if user_input <= 0:
+                    timeout = -1
+                    msg = "search time set unlimited."
+                elif unit.lower() in ('second', 's', 'ss', 'sec', 'seconds', 'secs'):
+                    timeout = max(1, round(user_input))
+                    msg = f"timeout set as {timeout} seconds."
                 else:
                     try:
-                        timeout = convert(user_input, unit, 'second')
+                        timeout = max(1, round(convert(user_input, unit, 'second')))
+                        msg = f"timeout {user_input} {unit} converted to {timeout} seconds"
                     except NoConversionFoundError:
-                        unyts_gui._display_path(error="timeout units {unit} are not valid.")
+                        unyts_gui._display_path(error=f"timeout units {unit} are not valid.")
 
         if timeout is not None:
             _ = unyts_parameters_.set_timeout(timeout)
             unyts_parameters_.save_params()
-            if user_input <= 0:
-                unyts_parameters_.last_path_str = f"search time set unlimited."
-            elif user_input == timeout:
-                unyts_parameters_.last_path_str = f"timeout set as {timeout} seconds."
-            else:
-                unyts_parameters_.last_path_str = f"timeout {user_input} {unit} converted to {timeout} seconds"
+            unyts_parameters_.last_path_str = msg
         else:
             unyts_parameters_.last_path_str = "nothing changed"
         unyts_gui._display_path()
