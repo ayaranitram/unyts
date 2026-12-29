@@ -13,7 +13,7 @@ __all__ = ['Unit', 'is_Unit']
 from .errors import WrongUnitsError, WrongValueError, NoConversionFoundError
 from .operations import unit_product as _unit_product, unit_division as _unit_division, \
     unit_base_power as _unit_base_power, unit_inverse as _unit_inverse, unit_power as _unit_power, convertible as _same_dimension
-from .helpers.unit_string_tools import reduce_units as _reduce_units
+from .helpers.unit_string_tools import reduce_units as _reduce_units, reduce_parentheses as _reduce_parentheses
 from .converter import convert as _convert, convertible as _convertible
 from .dictionaries import _all_units
 from .parameters import unyts_parameters_
@@ -509,7 +509,7 @@ class Unit(object, metaclass=UnytType):
             elif other.kind in (Dimensionless, Percentage):
                 return self.kind(self.value / other.value, self.unit)
             else:
-                return units(self.value / other.value, _reduce_units(self.unit + '/' + other.unit))
+                return units(self.value / other.value, _reduce_units(_reduce_parentheses(f"{self.unit}/({other.unit})")))
         elif type(other) is tuple:
             result = []
             for each in other:
@@ -560,6 +560,8 @@ class Unit(object, metaclass=UnytType):
 
     def __lt__(self, other) -> bool:
         """Return whether the current Unit object is less than another value, handling unit conversions as necessary."""
+        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+            return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value < other
         elif type(self) == type(other):
@@ -570,6 +572,8 @@ class Unit(object, metaclass=UnytType):
 
     def __le__(self, other) -> bool:
         """Return whether the current Unit object is less than or equal to another value, handling unit conversions as necessary."""
+        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+            return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value <= other
         elif type(self) == type(other):
@@ -580,6 +584,8 @@ class Unit(object, metaclass=UnytType):
 
     def __eq__(self, other) -> bool:
         """Return whether the current Unit object is equal to another value, handling unit conversions as necessary."""
+        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+            return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value == other
         elif type(self) is type(other):
@@ -590,6 +596,8 @@ class Unit(object, metaclass=UnytType):
 
     def __ne__(self, other):
         """Return whether the current Unit object is not equal to another value, handling unit conversions as necessary."""
+        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+            return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value != other
         elif type(self) is type(other):
@@ -600,6 +608,8 @@ class Unit(object, metaclass=UnytType):
 
     def __ge__(self, other):
         """Return whether the current Unit object is greater than or equal to another value, handling unit conversions as necessary."""
+        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+            return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value >= other
         elif type(self) is type(other):
@@ -610,6 +620,8 @@ class Unit(object, metaclass=UnytType):
 
     def __gt__(self, other):
         """Return whether the current Unit object is greater than another value, handling unit conversions as necessary."""
+        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+            return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value > other
         elif type(self) is type(other):

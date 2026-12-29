@@ -21,7 +21,7 @@ from unyts.converter import convert_for_SimPandas
 from unyts.database import clean_memory, database_size, get_fvf, units_network
 from unyts.dictionaries import dictionary
 from unyts.errors import NoConversionFoundError
-from unyts.helpers.unit_string_tools import reduce_parentheses
+from unyts.helpers.unit_string_tools import reduce_parentheses, reduce_units
 from unyts.operations import unit_division, unit_inverse, unit_power, unit_product
 from unyts.parameters import unyts_parameters_
 from unyts.searches import BFS, hybrid_BFS
@@ -425,6 +425,47 @@ def test_numpy_powers_and_inverse():
         result = units(3, 'm/s') ** power
         assert (result.value, result.unit) == (9, 'm2/s2')
     assert (1 / units(2, 'day')).to('1/hour').value == pytest.approx(1 / 48)
+
+
+@pytest.mark.parametrize('unit1, unit2, expected', [
+    ('stb/day', 'stb/day', 'dimensionless'), ('m/s', 'ft/s', 'dimensionless'), ('m/s2', 'm/s2', 'dimensionless'),
+    ('m', 'm/s', 's'), ('stb/day', 'stb', '1/day'), ('kg*m/s', 'kg*m/s', 'dimensionless'),
+])
+def test_division_of_ratios(unit1, unit2, expected):
+    assert unit_division(unit1, unit2) == expected
+
+
+def test_reduce_units_repeated_parts():
+    assert reduce_units('stb/day/stb*day') == 'dimensionless'
+    assert reduce_units('m*m/m/m') == 'dimensionless'
+    assert reduce_units('m*m*s/m') == 'm*s'
+    assert reduce_units('kg/m/s*m') == 'kg/s'
+    assert reduce_units('m**2/s') == 'm**2/s'
+    assert reduce_units('m**2/s/m**2') == '1/s'
+    assert reduce_units('m^2/s*s') == 'm^2'
+
+
+def test_ratio_without_conversion():
+    result = units(6, 'm/s') @ units(2, 'km/s')
+    assert (result.value, result.unit) == (3, 'm/km')
+
+
+def test_mass_and_volume_rates_are_checked_fast():
+    start = time.time()
+    assert convertible('kg/day', 'stb/day', use_density=False) is False
+    assert time.time() - start < 10
+
+
+def test_comparison_with_simpandas_objects():
+    class Sim:
+        type = 'SimSeries'
+
+        def __lt__(self, other):
+            return 'compared by SimSeries'
+        __gt__ = __le__ = __ge__ = __eq__ = __ne__ = __lt__
+    unit = units(1, 'm')
+    for result in (unit < Sim(), unit <= Sim(), unit > Sim(), unit >= Sim(), unit == Sim(), unit != Sim()):
+        assert result == 'compared by SimSeries'
 
 
 def test_nodes_are_updated_with_the_network():

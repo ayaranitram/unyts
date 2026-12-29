@@ -161,7 +161,7 @@ def unit_product(unit_string1: str, unit_string2: str) -> str:
         elif u_pow == 1:
             result = u1bas
         elif u_pow == 0:
-            result = f"{u1bas}/{u1bas}"
+            return 'dimensionless'
         else:
             for c in ['+', '-', '^']:  # '*','/'
                 if c in u1bas:
@@ -227,7 +227,7 @@ def unit_division(unit_string1: str, unit_string2: str) -> str:
         elif u_pow == 1:
             result = u1bas
         elif u_pow == 0:
-            result = f"{u1bas}/{u1bas}"
+            return 'dimensionless'
         else:
             for c in ['+', '-', '^']:  # '*','/'
                 if c in u1bas:

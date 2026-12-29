@@ -30,6 +30,10 @@ All notable changes to the unyts project are documented in this file.
 - `set_timeout(False)` made every search fail; `hybrid_BFS` could run forever.
 - unyts works when its folder is read-only, the parameters are then kept only for the session.
 - Empty entries in the GUI dialogs for density, FVF and timeout.
+- Units of the division of ratios: `m/s` by `ft/s` is dimensionless, it was labelled `1/s/s`. The values were right.
+- The `@` operator kept the wrong unit when the second unit is a ratio: `m/s @ km/s` is `m/km`.
+- Comparing a unit with a SimSeries or SimDataFrame ignored their units.
+- Checking if a mass rate and a volume rate are convertible without density never finished.
 
 ## [1.0.5] - 2026-10-17
 

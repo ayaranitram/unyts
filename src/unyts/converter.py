@@ -617,7 +617,9 @@ def _get_descendants(unit:str, generations=None, get_combinations=True):
         children, latest = {unit}, {unit}
         for g in range(generations):
             # only the nodes found in the previous generation can add something new
-            latest = {each for name in latest for each in edges.get(name, ())} - children
+            # uncertain names, like 'ounce', are not crossed because they join units of different dimensions
+            latest = {each for name in latest if name == unit or name not in uncertain_names
+                      for each in edges.get(name, ())} - children
             if len(latest) == 0:
                 break
             children |= latest
@@ -673,7 +675,8 @@ def _ratio_conversion_including_children(from_unit, to_unit, recursion=None, max
     to_family = _get_descendants(to_unit)
 
     # keep only intersection between families
-    common = from_family.intersection(to_family)
+    common = {child for child in from_family.intersection(to_family)
+              if not any(part in uncertain_names for part in _split_unit(child))}
     if not common:
         # nothing in common => no conversion path via child descendants
         return None, None

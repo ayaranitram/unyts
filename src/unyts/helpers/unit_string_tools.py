@@ -121,10 +121,6 @@ def reduce_parentheses(unit: str) -> str:
 
 def reduce_units(unit: str, raise_error=False) -> str:
     """Reduces a unit string by removing redundant terms."""
-    def change(unit_):
-        """Helper function to change a unit string by replacing '*' with '/' and vice versa."""
-        return ('/' + unit_[1:]) if unit_[0] == '*' else ('*' + unit_[1:])
-
     if raise_error:
         if unit is None:
             raise ValueError("`unit_string` must be an str.")
@@ -141,26 +137,23 @@ def reduce_units(unit: str, raise_error=False) -> str:
         left, right = unit.split('/')
         if left == right:
             return 'dimensionless'  # return '1' would be more intuitive but 'dimensionless' is more explicit and less likely to cause confusion with a unit of '1' (e.g. 1 meter)
-    if '/' in unit:
-        unit_split = multi_split('*' + unit,
-                                 sep=('+', '-', '*', '/', '^', '**', '(', ')'),
-                                 remove=' ')
-        unit_split = [(unit_split[i] + unit_split[i + 1]) for i in range(0, len(unit_split) - 1, 2)]
-        i, simplified, ignore = 0, [], []
-        while i < len(unit_split):
-            if i in ignore:
-                pass
-            elif change(unit_split[i]) in unit_split[i + 1:]:
-                ignore.append(unit_split[i + 1:].index(change(unit_split[i])) + i + 1)
-            else:
-                simplified.append(unit_split[i])
-            i += 1
-
-        if len(simplified) == 0:
-            return unit
-        result = ''.join(simplified).strip('*')
-        if result.startswith('/'):
-            result = '1' + result
-        return result
-    else:
+    if '/' not in unit or '(' in unit or ')' in unit:
         return unit
+
+    # each part with the sign of its power, a '/' applies only to the part that follows it
+    simplified, sign = [], '*'
+    for part in map(str.strip, split_unit(unit.replace('**', '^'))):  # '**' is not a pair of products
+        if part in ('*', '/'):
+            sign = part
+            continue
+        opposite = ('/' if sign == '*' else '*', part)
+        if opposite in simplified:
+            simplified.remove(opposite)
+        elif part != '1':
+            simplified.append((sign, part))
+        sign = '*'
+    if len(simplified) == 0:
+        return 'dimensionless'
+    result = ''.join(sign + part for sign, part in simplified)
+    result = result.replace('^', '**') if '**' in unit else result
+    return result[1:] if result[0] == '*' else '1' + result
