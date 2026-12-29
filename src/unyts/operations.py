@@ -16,11 +16,12 @@ from numbers import Real
 from .dictionaries import dictionary, unitless_names, uncertain_names
 from .converter import convert, convertible as _convertible
 from .helpers.is_number import is_number
-from .helpers.unit_string_tools import reduce_units, reduce_parentheses, join_power, power_of_unit, split_unit
+from .helpers.unit_string_tools import reduce_units, reduce_parentheses, join_power, power_of_unit, split_power, split_unit
 from .helpers.multi_split import multi_split
 
 
-_super_numbers_ = dict(zip('⁰¹³²⁴⁵⁶⁷⁸⁹', '0123456789'))
+_superscripts_ = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹⁻', '0123456789-')
+
 
 def convertible(unit_string1: str, unit_string2: str) -> bool:
     """Return True if both units have the same dimension, density is not used to relate volume and mass."""
@@ -78,20 +79,90 @@ def unit_base(unit_string: str) -> str:
     return unit_base_power(unit_string)[0]
 
 
-def _use_same_names(unit_string1: str, unit_string2: str) -> str:
+def _is_single(unit_string: str) -> bool:
+    """Return True for units with only one part, like 'm', 'ft3' or 'day-1', and False for the likes of 'm/s' or '1/s2'."""
+    return not any(c in unit_string for c in '*/^+()')
+
+
+def _unit_parts(unit_string: str):
     """
-    Write unit_string2 with the names used in unit_string1 for the same units, like 'day' instead of 'days'.
-    Units that need a factor, like 'hours' and 'days', are not changed because the factor would be lost.
+    Split a unit into a list of [name, power], with negative powers for the parts that are dividing:
+    'kg*m/s2' is [['kg', 1], ['m', 1], ['s', -2]].
+    Returns None for the units that can't be split this way, like the ones with additions.
     """
-    if any(c in unit for unit in (unit_string1, unit_string2) for c in '()+^'):
-        return unit_string2
-    names = [name.strip() for name in split_unit(unit_string1) if name not in ('*', '/')]
+    if '(' in unit_string and unit_string.count('(') == unit_string.count(')') \
+            and not any(c in unit_string for c in '^+-'):
+        unit_string = reduce_parentheses(unit_string)
+    if any(c in unit_string for c in '()^+') or '**' in unit_string:
+        return None
+    parts, sign = [], 1
+    for token in map(str.strip, split_unit(unit_string)):
+        if token in ('*', '/'):
+            sign = -1 if token == '/' else 1
+            continue
+        if token not in ('1', ''):
+            name, power = split_power(token.translate(_superscripts_))
+            parts.append([name, sign * power])
+        sign = 1
+    return parts
+
+
+def _join_parts(parts: list) -> str:
+    """Write the unit made of a list of [name, power], the reverse of _unit_parts."""
+    if len(parts) == 0:
+        return 'dimensionless'
+    if parts[0][1] < 0:
+        # start with something in the numerator, if possible
+        parts = [part for part in parts if part[1] > 0] + [part for part in parts if part[1] < 0]
+    result = '1' if parts[0][1] < 0 else ''
+    for name, power in parts:
+        result += ('/' if power < 0 else '*' if result else '') + join_power(name, abs(power))
+    return result
+
+
+def _combine(unit_string1: str, unit_string2: str, sign: int):
+    """
+    Multiply (sign=1) or divide (sign=-1) two units part by part, adding the powers of the parts that are the same
+    unit: 'ft3/day' divided by 'ft/day' is 'ft2'. The names from unit_string1 are used, 'day' instead of 'days'.
+
+    Units that need a factor, like 'hours' and 'days', are not combined because the factor would be lost.
+    Returns None if any of the units can't be split into parts.
+    """
+    parts1, parts2 = _unit_parts(unit_string1), _unit_parts(unit_string2)
+    if parts1 is None or parts2 is None:
+        return None
     result = []
-    for name in split_unit(unit_string2):
-        if name not in ('*', '/') and name.strip() not in names:
-            name = next((each for each in names if _is_same_unit(name.strip(), each)), name)
-        result.append(name)
-    return ''.join(result)
+    for name, power in parts1 + [[name, sign * power] for name, power in parts2]:
+        for part in result:
+            size, other = abs(power), abs(part[1])
+            if part[0] == name:
+                part[1] += power
+            elif _is_same_unit(join_power(name, size), join_power(part[0], other)):
+                part[1] += other if power > 0 else -other  # like 'cf' and 'ft3'
+            elif size != other and _is_same_unit(name, part[0]):
+                part[1] += power
+            else:
+                continue
+            if abs(part[1]) < 1e-9:
+                result.remove(part)
+            break
+        else:
+            result.append([name, power])
+    return _join_parts(result)
+
+
+def base_factor(unit_string1: str, unit_string2: str):
+    """
+    Return the factor for a value in unit_string2 to be multiplied or divided by a value in unit_string1, to
+    get the result in the units given by unit_product or unit_division: for 'm' and 'ft2' is the factor from
+    'ft2' to 'm2'. It is 1 for the units with several parts, because their names are not changed.
+    """
+    if not (_is_single(unit_string1) and _is_single(unit_string2)):
+        return 1
+    base1, (base2, power2) = unit_base(unit_string1), unit_base_power(unit_string2)
+    if base1 == base2 or not convertible(base2, base1):
+        return 1
+    return (convert(1, base2, base1) - convert(0, base2, base1)) ** power2
 
 
 def _is_same_unit(name1: str, name2: str) -> bool:
@@ -130,14 +201,9 @@ def unit_product(unit_string1: str, unit_string2: str) -> str:
             return unit_string1
 
     if unit_string1 == unit_string2:
-        parenthesis = False
-        for s in '*/+-':
-            if s in unit_base_power(unit_string1)[0]:
-                parenthesis = True
-                break
         if '+' not in unit_string1 and '^' not in unit_string1 and ('/' in unit_string1 or '*' in unit_string1):
             return unit_power(unit_string1, 2)
-        elif parenthesis:
+        elif any(s in unit_base_power(unit_string1)[0] for s in '*/+-'):
             return '(' + unit_string1 + ')2'
         else:
             u1bas, u1pow = unit_base_power(unit_string1)
@@ -146,40 +212,31 @@ def unit_product(unit_string1: str, unit_string2: str) -> str:
     if unit_string1 != unit_string2 and convertible(unit_string1, unit_string2):
         return unit_product(unit_string1, unit_string1)
 
-    u1bas, u1pow = unit_base_power(unit_string1)
-    u2bas, u2pow = unit_base_power(unit_string2)
+    if _is_single(unit_string1) and _is_single(unit_string2):
+        u1bas, u1pow = unit_base_power(unit_string1)
+        u2bas, u2pow = unit_base_power(unit_string2)
+        if convertible(u1bas, u2bas):
+            u_pow = u1pow + u2pow
+            if u_pow == 0:
+                return 'dimensionless'
+            if '-' in u1bas and u_pow not in (1, -1):
+                u1bas = f"({u1bas})"
+            return join_power(u1bas, u_pow)
 
-    if u1pow == -1 and u2pow != -1:
-        return unit_division(unit_string2, u1bas)
-    elif u1pow != -1 and u2pow == -1:
-        return unit_division(unit_string1, u2bas)
+    result = _combine(unit_string1, unit_string2, 1)
+    if result is not None:
+        return result
 
-    if convertible(u1bas, u2bas):
-        u_pow = u1pow + u2pow
-        if u_pow == -1:
-            result = u1bas + '-1'
-        elif u_pow == 1:
-            result = u1bas
-        elif u_pow == 0:
-            return 'dimensionless'
-        else:
-            for c in ['+', '-', '^']:  # '*','/'
-                if c in u1bas:
-                    u1bas = f"({u1bas})"
-                    break
-            result = join_power(u1bas, u_pow)
-    else:
-        unit_string2 = _use_same_names(unit_string1, unit_string2)
-        for c in ['+', '-', '^']:  # '*','/'
-            if c in unit_string1:
-                unit_string1 = f"({unit_string1})"
-                break
-        for c in ['+', '-', '^']:  # '*','/'
-            if c in unit_string2:
-                unit_string2 = f"({unit_string2})"
-                break
-        result = f"{unit_string1}*{unit_string2}"
-    return reduce_units(result, raise_error=False)
+    # units with additions or powers that are units
+    for c in ['+', '-', '^']:  # '*','/'
+        if c in unit_string1:
+            unit_string1 = f"({unit_string1})"
+            break
+    for c in ['+', '-', '^']:  # '*','/'
+        if c in unit_string2:
+            unit_string2 = f"({unit_string2})"
+            break
+    return reduce_units(f"{unit_string1}*{unit_string2}", raise_error=False)
 
 
 def unit_division(unit_string1: str, unit_string2: str) -> str:
@@ -212,53 +269,33 @@ def unit_division(unit_string1: str, unit_string2: str) -> str:
     if unit_string1 != unit_string2 and convertible(unit_string1, unit_string2):
         return unit_division(unit_string1, unit_string1)
 
-    u1bas, u1pow = unit_base_power(unit_string1)
-    u2bas, u2pow = unit_base_power(unit_string2)
+    if _is_single(unit_string1) and _is_single(unit_string2):
+        u1bas, u1pow = unit_base_power(unit_string1)
+        u2bas, u2pow = unit_base_power(unit_string2)
+        if convertible(u1bas, u2bas):
+            u_pow = u1pow - u2pow
+            if u_pow == 0:
+                return 'dimensionless'
+            if '-' in u1bas and u_pow not in (1, -1):
+                u1bas = f"({u1bas})"
+            return join_power(u1bas, u_pow)
 
-    if u1pow == -1 and u2pow != -1:
-        return unit_inverse(unit_product(u1bas, unit_string2))
-    elif u1pow != -1 and u2pow == -1:
-        return unit_product(unit_string1, u2bas)
+    result = _combine(unit_string1, unit_string2, -1)
+    if result is not None:
+        return result
 
-    if convertible(u1bas, u2bas):
-        u_pow = u1pow - u2pow
-        if u_pow == -1:
-            result = u1bas + '-1'
-        elif u_pow == 1:
-            result = u1bas
-        elif u_pow == 0:
-            return 'dimensionless'
-        else:
-            for c in ['+', '-', '^']:  # '*','/'
-                if c in u1bas:
-                    u1bas = f"({u1bas})"
-                    break
-            result = join_power(u1bas, u_pow)
-
-    elif ('+' not in unit_string1 and '-' not in unit_string1 and '^' not in unit_string1) and (
-            '+' not in unit_string2 and '-' not in unit_string2 and '^' not in unit_string2) and (
-            '*' in unit_string1 and unit_base(unit_string2) in map(unit_base, unit_string1.split('*'))):
-        result = ''
-        for u in unit_string1.split('*'):
-            if unit_string2 == u:
-                return '*'.join([u for u in unit_string1.split('*') if u != unit_string2])
-            elif unit_base(unit_string2) == unit_base(u):
-                result = (result + '*' + unit_division(u, unit_string2).strip('*')).strip('*')
-            else:
-                result = f"{result}*{u}".strip('*')
-    else:
-        unit_string2 = _use_same_names(unit_string1, unit_string2)
-        for c in ['+', '-', '^']:  # '*','/'
-            if c in unit_string1:
-                unit_string1 = f"({unit_string1})"
-                break
-        for c in ['+', '-', '^']:  # '*','/'
-            if c in unit_string2:
-                unit_string2 = f"({unit_string2})"
-                break
-        result = unit_string1 + '/' + (f"({unit_string2})" if '/' in unit_string2 or '*' in unit_string2 else unit_string2)
-        if '+' not in result and '^' not in result:
-            result = reduce_parentheses(result) if '-' not in result else result
+    # units with additions or powers that are units
+    for c in ['+', '-', '^']:  # '*','/'
+        if c in unit_string1:
+            unit_string1 = f"({unit_string1})"
+            break
+    for c in ['+', '-', '^']:  # '*','/'
+        if c in unit_string2:
+            unit_string2 = f"({unit_string2})"
+            break
+    result = unit_string1 + '/' + (f"({unit_string2})" if '/' in unit_string2 or '*' in unit_string2 else unit_string2)
+    if '+' not in result and '^' not in result:
+        result = reduce_parentheses(result) if '-' not in result else result
     return reduce_units(result, raise_error=False)
 
 
@@ -340,25 +377,12 @@ def unit_inverse(unit_string: str) -> str:
     if unit_string.lower().strip(' ()') in unitless_names:  # dictionary['Dimensionless']:
         return unit_string
 
-    if unit_string.count('(') == unit_string.count(')') and '^' not in unit_string and '**' not in unit_string:
-        unit_string = reduce_parentheses(unit_string)
-    if '(' not in unit_string and ('*' in unit_string or '/' in unit_string):
+    if not _is_single(unit_string):
         # invert each part of the unit, 'kg*m/s2' becomes 's2/kg/m'
-        over, under, sign = [], [], 1
-        for token in multi_split(unit_string, sep=('*', '/'), remove=None):
-            if token in ('*', '/'):
-                sign = -1 if token == '/' else 1
-                continue
-            if token.strip() != '1':
-                (over if sign > 0 else under).append(token.strip())
-            sign = 1
-        return '/'.join(['*'.join(under[::-1]) or '1'] + over)
+        parts = _unit_parts(unit_string)
+        if parts is not None:
+            return _join_parts([[name, -power] for name, power in parts if power < 0][::-1] +
+                               [[name, -power] for name, power in parts if power > 0])
 
     ubas, upow = unit_base_power(unit_string)
-    if upow == -1:
-        return ubas
-    elif upow < -1:
-        return f"{ubas}{abs(upow)}"
-    elif upow > 1:
-        return f"{ubas}{-1 * upow}"
-    return ubas + '-1'  # '1/' + ubas
+    return join_power(ubas, -upow)

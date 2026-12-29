@@ -461,6 +461,44 @@ def test_operations_do_not_use_the_reciprocal(unit1, unit2, product, ratio):
     assert (units(4, unit1) / units(2, unit2)).value == ratio[0]
 
 
+@pytest.mark.parametrize('value1, unit1, operator, value2, unit2, value, unit', [
+    (2, 'ft3/day', '/', 5, 'ft/day', 0.4, 'ft2'), (2, 'm2/s', '*', 5, 'ft/day', 10, 'm2/s*ft/day'),
+    (2, 'm3/day', '/', 5, 's/m', 0.4, 'm4/day/s'), (2, 'hour', '*', 5, '1/s2', 10, 'hour/s2'),
+    (2, 'hour', '/', 5, '1/s2', 0.4, 'hour*s2'), (2, 'm3*day-1', '*', 5, 'day', 10, 'm3'),
+    (2, 'day', '/', 5, 'g*lb-1', 0.4, 'day/g*lb'), (2, 'stb/day/day', '*', 5, 'days', 10, 'stb/day'),
+    (2, 'lb/ft3', '*', 5, 'cf', 10, 'lb'), (2, 'm', '*', 1, 'ft2', 0.18580608, 'm3'), (2, 'm', '/', 5, 's', 0.4, 'm/s'),
+    (2, 'm³/s', '*', 5, 's', 10, 'm3'), (2, 'm3*day-1', '*', 5, 'm3*day-1', 10, 'm6*day-2'),
+])
+def test_operations_part_by_part(value1, unit1, operator, value2, unit2, value, unit):
+    first, second = units(value1, unit1), units(value2, unit2)
+    result = first * second if operator == '*' else first / second
+    assert result.value == pytest.approx(value)
+    assert result.unit == unit
+    # the name does not tell if the values were converted, so units that need a factor must be there with their names
+    assert (unit_product if operator == '*' else unit_division)(unit1, unit2) == unit
+
+
+@pytest.mark.parametrize('unit, expected', [('m0.5', 'm-0.5'), ('g*lb-1', 'lb/g'), ('m-2', 'm2')])
+def test_inverse_of_powers(unit, expected):
+    assert unit_inverse(unit) == expected
+
+
+@pytest.mark.parametrize('value, unit1, unit2, expected', [
+    (1, 'lbf/in2', 'psi', 1), (1, 'lbf/ft2', 'psi', 1 / 144), (1, 'N/m2', 'psi', 1.450377e-4), (1, 'psi', 'N/m2', 6894.757),
+    (1, 'kgf/cm2', 'psi', 14.22334), (1, 'psi', 'kgf/cm2', 0.0703070), (0, 'kgf/cm2', 'psig', -14.69595),
+    (0, 'psig', 'kgf/cm2', 1.033227), (1, 'kgf/cm2', 'kPa', 98.0665), (0, 'barg', 'N/m2', 101325),
+])
+def test_conversions_of_ratios(value, unit1, unit2, expected):
+    assert convert(value, unit1, unit2) == pytest.approx(expected, rel=1e-5)
+
+
+def test_dimensionless_is_not_other_dimension():
+    assert convert(3, 'fraction', 'm') == 3  # to assign units
+    assert convertible('fraction', 'm') is True
+    assert convertible('fraction', 'm', use_density=False) is False
+    assert convertible('fraction', '%', use_density=False) is True
+
+
 def test_convert_unit_to_its_reciprocal():
     result = units(4, 'm/s').to('s/m')
     assert (result.value, result.unit) == (0.25, 's/m')

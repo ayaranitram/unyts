@@ -12,7 +12,8 @@ __all__ = ['Unit', 'is_Unit']
 
 from .errors import WrongUnitsError, WrongValueError, NoConversionFoundError
 from .operations import unit_product as _unit_product, unit_division as _unit_division, \
-    unit_base_power as _unit_base_power, unit_inverse as _unit_inverse, unit_power as _unit_power, convertible as _same_dimension
+    unit_base_power as _unit_base_power, unit_inverse as _unit_inverse, unit_power as _unit_power, base_factor as _base_factor, \
+    convertible as _same_dimension
 from .helpers.unit_string_tools import reduce_units as _reduce_units, reduce_parentheses as _reduce_parentheses
 from .converter import convert as _convert, convertible as _convertible
 from .dictionaries import _all_units
@@ -280,11 +281,9 @@ class Unit(object, metaclass=UnytType):
             elif _same_dimension(self.unit, other.unit):
                 return units(other.value * _convert(self.value, self.unit, other.unit),
                              _unit_product(other.unit, self.unit))
-            elif _same_dimension(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
-                factor = _convert(1, _unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]) ** _unit_base_power(other.unit)[1]
-                return units(self.value * other.value * factor, _unit_product(self.unit, other.unit))
             else:
-                return units(self.value * other.value, _unit_product(self.unit, other.unit))
+                factor = _base_factor(self.unit, other.unit)
+                return units(self.value * other.value * factor, _unit_product(self.unit, other.unit))
         elif type(other) is tuple:
             result = []
             for each in other:
@@ -418,11 +417,9 @@ class Unit(object, metaclass=UnytType):
             elif _same_dimension(other.unit, self.unit):
                 return units(self.value / _convert(other.value, other.unit, self.unit),
                              _unit_division(self.unit, other.unit))
-            elif _same_dimension(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
-                factor = _convert(1, _unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]) ** _unit_base_power(other.unit)[1]
-                return units(self.value / (other.value * factor), _unit_division(self.unit, other.unit))
             else:
-                return units(self.value / other.value, _unit_division(self.unit, other.unit))
+                factor = _base_factor(self.unit, other.unit)
+                return units(self.value / (other.value * factor), _unit_division(self.unit, other.unit))
         elif type(other) is tuple:
             result = []
             for each in other:
@@ -466,11 +463,9 @@ class Unit(object, metaclass=UnytType):
             elif _same_dimension(other.unit, self.unit):
                 return units(self.value // _convert(other.value, other.unit, self.unit),
                              _unit_division(self.unit, other.unit))
-            elif _same_dimension(_unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]):
-                factor = _convert(1, _unit_base_power(other.unit)[0], _unit_base_power(self.unit)[0]) ** _unit_base_power(other.unit)[1]
-                return units(self.value // (other.value * factor), _unit_division(self.unit, other.unit))
             else:
-                return units(self.value // other.value, _unit_division(self.unit, other.unit))
+                factor = _base_factor(self.unit, other.unit)
+                return units(self.value // (other.value * factor), _unit_division(self.unit, other.unit))
         elif type(other) is tuple:
             result = []
             for each in other:

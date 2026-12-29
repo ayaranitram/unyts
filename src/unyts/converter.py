@@ -330,44 +330,85 @@ def _conversion_loop(x, conversion_list):
     return x
 
 @timeit
-def _get_pair_child(unit: str):
+def _get_pair_children(unit: str, levels: int = 3) -> list:
     """
-    Returns the following child of a unit node.
+    Returns the names of the ratios or products of units that are related to a unit, like 'lb/in2' for 'psia'.
+    Only the shortest name related to each node is returned, from the closest level of the network that has any.
+
     Parameters
     ----------
     unit: str
+    levels: int
+        how many steps away from the unit to look for them
 
     Returns
     -------
-        unit_node
+        list of str
     """
-    def _operation_filter(u):
-        """Filter function to find children that are ratios or products of the received unit."""
-        return '/' in u or '*' in u
-
     # get the Unit node if the name received is string
     if type(unit) is str:
         if not units_network.has_node(unit):
-            return None
+            return []
         unit = units_network.get_node(unit)
 
-    # get a pair of units children
-    pair_child = list(filter(_operation_filter, [u.get_name() for u in units_network.children_of(unit)]))
+    found, visited, latest = [], {unit.get_name()}, [unit]
+    for _ in range(levels):
+        following = []
+        for node in latest:
+            children = units_network.children_of(node)
+            pairs = sorted((child.get_name() for child in children
+                            if '/' in child.get_name() or '*' in child.get_name()), key=len)
+            if len(pairs) > 0 and pairs[0] not in found:
+                found.append(pairs[0])
+            for child in children:
+                if child.get_name() not in visited and child.get_name() not in uncertain_names:
+                    visited.add(child.get_name())
+                    following.append(child)
+        if len(found) > 0:
+            break
+        latest = following
+    return found
 
-    # if a pair of units child is found, return the one with the shorter name
-    if len(pair_child) > 0:
-        pair_child = sorted(pair_child, key=len)[0]
-    # if no children found at this level, look for children in next level
-    else:
-        for child in units_network.children_of(unit):
-            pair_grandchild = list(
-                filter(_operation_filter, [u.get_name() for u in units_network.children_of(child)]))
-            if len(pair_grandchild) > 0:
-                pair_child = sorted(pair_grandchild, key=len)[0]
-                break
 
-    if type(pair_child) is str:
-        return pair_child
+def _get_pair_child(unit: str):
+    """Returns the closest ratio or product of units related to a unit, or None."""
+    children = _get_pair_children(unit, levels=2)
+    return children[0] if len(children) > 0 else None
+
+
+def _convert_through_pair(from_unit: str, to_unit: str, recursion, use_cache):
+    """
+    Convert between a ratio or product of units and a unit with a single name, like 'lbf/in2' to 'psi',
+    through a ratio or product related to the single name.
+
+    Some names, like 'psi', are related to both gauge and absolute units. The conversion that keeps the zero is
+    preferred, because that of a gauge unit adds the atmospheric pressure.
+
+    Returns
+    -------
+        (conversion, conversion_path) or (None, None) if not possible
+    """
+    to_pair = '/' not in from_unit and '*' not in from_unit
+    first, previous = (None, None), list(units_network.previous)
+    for child in _get_pair_children(from_unit if to_pair else to_unit):
+        # the searches made for other child must not block the ones for this
+        units_network.previous = list(previous)
+        conversions = []
+        for step in ((from_unit, child), (child, to_unit)):
+            conversion, path = _converter(None, *step, recursion=recursion, use_cache=use_cache)
+            if conversion is None or conversion is Empty:
+                return first
+            conversions.append((conversion, path))
+        (step1, path1), (step2, path2) = conversions
+
+        def conversion(x, step1=step1, step2=step2):
+            """Apply the conversion from from_unit to to_unit."""
+            return step2(step1(x))
+        if abs(conversion(0)) < 1e-9:
+            return conversion, path1 + path2
+        if first[0] is None:
+            first = conversion, path1 + path2
+    return first
 
 @timeit
 def _get_recursion_limit(recursion=None):
@@ -925,43 +966,14 @@ def _converter(value, from_unit, to_unit, recursion=None, use_cache:bool=None):
         _memorize(from_unit, to_unit, conversion, conversion_path, fvf_reads)
         return (conversion, conversion_path) if value is None else (conversion(value), conversion_path)
 
-    # look for one-to-pair conversion path
-    if ('/' in to_unit or '*' in to_unit) and ('/' not in from_unit and '*' not in from_unit):
+    # look for conversions between a pair of units and a single unit
+    if ('/' in to_unit or '*' in to_unit) != ('/' in from_unit or '*' in from_unit):
         if unyts_parameters_.verbose_:
-            logger.debug(f"_converter: {recursion} remaining recursions, looking for one-to-pair conversion path")
-        from_unit_child = _get_pair_child(from_unit)
-        if from_unit_child is not None:
-            base_conversion, base_conversion_path = _converter(None, from_unit, from_unit_child, recursion=recursion, use_cache=use_cache)
-            pair_conversion, pair_conversion_path = _converter(None, from_unit_child, to_unit, recursion=recursion, use_cache=use_cache)
-            if pair_conversion is not None and base_conversion is not None:
-                conversion_path = base_conversion_path + pair_conversion_path
-                def conversion(x):
-                    """Apply the conversion from from_unit to to_unit."""
-                    return pair_conversion(base_conversion(x))
-                _memorize(from_unit, to_unit, conversion, conversion_path, fvf_reads)
-                if value is None:
-                    return conversion, conversion_path
-                else:
-                    return conversion(value), conversion_path
-
-    # look for pair-to-one conversion path
-    elif ('/' in from_unit or '*' in from_unit) and ('/' not in to_unit and '*' not in to_unit):
-        if unyts_parameters_.verbose_:
-            logger.debug(f"_converter: {recursion} remaining recursions, looking for pair-to-one conversion path")
-        to_unit_child = _get_pair_child(to_unit)
-        if to_unit_child is not None:
-            final_conversion, final_conversion_path = _converter(None, to_unit_child, to_unit, recursion=recursion, use_cache=use_cache)
-            pair_conversion, pair_conversion_path = _converter(None, from_unit, to_unit_child, recursion=recursion, use_cache=use_cache)
-            if pair_conversion is not None and final_conversion is not None:
-                conversion_path = pair_conversion_path + final_conversion_path
-                def conversion(x):
-                    """Apply the conversion from from_unit to to_unit."""
-                    return final_conversion(pair_conversion(x))
-                _memorize(from_unit, to_unit, conversion, conversion_path, fvf_reads)
-                if value is None:
-                    return conversion, conversion_path
-                else:
-                    return conversion(value), conversion_path
+            logger.debug(f"_converter: {recursion} remaining recursions, looking for a conversion through a pair of units")
+        conversion, conversion_path = _convert_through_pair(from_unit, to_unit, recursion, use_cache)
+        if conversion is not None:
+            _memorize(from_unit, to_unit, conversion, conversion_path, fvf_reads)
+            return (conversion, conversion_path) if value is None else (conversion(value), conversion_path)
 
     # look for pair to pair conversion path considering children
     if ('/' in from_unit) and ('/' in to_unit) and len(from_unit.split('/')) == 2 and len(to_unit.split('/')) == 2:
@@ -1312,7 +1324,8 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
         Set to False to ignore cached searches, and repeat the search.
     use_density: bool
         Set to False to check only units of the same dimension, without using the density to
-        convert between volume and mass, or the reciprocal to convert between ratios like 'm/s' and 's/m'.
+        convert between volume and mass, the reciprocal to convert between ratios like 'm/s' and
+        's/m', or assigning units to a dimensionless number.
 
     Returns
     -------
@@ -1347,6 +1360,12 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
         use_memory = unyts_parameters_.cache_ if use_cache is None else use_cache
         request = (from_unit, to_unit, use_density)
         if use_memory and request in units_network.not_convertible:
+            return False
+
+        # `convert` can assign any unit to a dimensionless number, but that is not the same dimension
+        if not use_density and from_unit.lower() in dictionary['Dimensionless'] and '/' not in to_unit \
+                and to_unit.lower() not in dictionary['Dimensionless'] \
+                and to_unit.lower() not in dictionary['Percentage']:
             return False
 
         # volume and mass are convertible using the density
