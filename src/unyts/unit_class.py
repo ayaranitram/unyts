@@ -193,16 +193,37 @@ class Unit(object, metaclass=UnytType):
                 return self
             else:
                 raise WrongUnitsError("'" + str(new_unit) + "' is not valid units for " + str(type(self)) + ".")
+        from .units.define import units
+        value = _convert(self.__value, self.unit, new_unit)
         if type(self) is Unit or not _same_dimension(self.unit, new_unit):
             # the reciprocal of a ratio, or a conversion using the density, can be of other kind
-            from .units.define import units
-            return units(_convert(self.__value, self.unit, new_unit), new_unit)
-        else:
-            return self.kind(_convert(self.__value, self.unit, new_unit), new_unit)
+            return units(value, new_unit)
+        try:
+            return self.kind(value, new_unit)
+        except WrongUnitsError:
+            from .units.custom import UserUnits
+            result = units(value, new_unit)
+            if result.kind is not UserUnits:
+                raise  # the units are of other kind, like a volume in 'oz' to 'g'
+            # other way to write the units, that is not in the dictionary: 'day-1' instead of '1/day'
+            return result
 
     def to(self, new_unit):
         """Convert the current Unit object to a new unit."""
         return self.convert(new_unit)
+
+    def _same_kind(self, other) -> bool:
+        """
+        Return True if both objects can be added or compared: they are of the same kind, or one of them has a name
+        that is not in the dictionary but has the same dimension, like 'day-1' and '1/day'.
+        """
+        if self.kind is other.kind:
+            return True
+        from .units.custom import UserUnits
+        from .units.unitless import Dimensionless, Percentage
+        kinds = self.kind, other.kind
+        return UserUnits in kinds and Dimensionless not in kinds and Percentage not in kinds and \
+            _same_dimension(other.unit, self.unit)
 
     def _rebuild(self, value, unit):
         """Return an object of the same kind for a value expressed as it is stored in `self.value`."""
@@ -230,7 +251,7 @@ class Unit(object, metaclass=UnytType):
             return other.__radd__(self)  # it takes care of the units
         from .units.unitless import Dimensionless, Percentage
         if isinstance(other, Unit):
-            if other.kind is self.kind:
+            if self._same_kind(other):
                 if self.unit == other.unit:
                     return self._rebuild(self.value + other.value, self.unit)
                 elif _same_dimension(other.unit, self.unit):
@@ -370,7 +391,7 @@ class Unit(object, metaclass=UnytType):
         # return self.__add__(other * -1)
         from .units.unitless import Dimensionless, Percentage
         if isinstance(other, Unit):
-            if other.kind is self.kind:
+            if self._same_kind(other):
                 if self.unit == other.unit:
                     return self._rebuild(self.value - other.value, self.unit)
                 elif _same_dimension(other.unit, self.unit):
@@ -566,7 +587,7 @@ class Unit(object, metaclass=UnytType):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value < other
-        elif type(self) == type(other):
+        elif self._same_kind(other):
             return self.value < other.convert(self.unit).value
         else:
             msg = f"'<' not supported between instances of '{type(self)}' and '{type(other)}'."
@@ -578,7 +599,7 @@ class Unit(object, metaclass=UnytType):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value <= other
-        elif type(self) == type(other):
+        elif self._same_kind(other):
             return self.value <= other.convert(self.unit).value
         else:
             msg = f"'<=' not supported between instances of '{type(self)}' and '{type(other)}'."
@@ -590,7 +611,7 @@ class Unit(object, metaclass=UnytType):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value == other
-        elif type(self) is type(other):
+        elif self._same_kind(other):
             return self.value == other.convert(self.unit).value
         else:
             msg = f"'==' not supported between instances of '{type(self)}' and '{type(other)}'."
@@ -602,7 +623,7 @@ class Unit(object, metaclass=UnytType):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value != other
-        elif type(self) is type(other):
+        elif self._same_kind(other):
             return self.value != other.convert(self.unit).value
         else:
             msg = f"'!=' not supported between instances of '{type(self)}' and '{type(other)}'."
@@ -614,7 +635,7 @@ class Unit(object, metaclass=UnytType):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value >= other
-        elif type(self) is type(other):
+        elif self._same_kind(other):
             return self.value >= other.convert(self.unit).value
         else:
             msg = f"'>=' not supported between instances of '{type(self)}' and '{type(other)}'."
@@ -626,7 +647,7 @@ class Unit(object, metaclass=UnytType):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value > other
-        elif type(self) is type(other):
+        elif self._same_kind(other):
             return self.value > other.convert(self.unit).value
         else:
             msg = f"'>' not supported between instances of '{type(self)}' and '{type(other)}'."
@@ -672,7 +693,7 @@ class Unit(object, metaclass=UnytType):
             return self.__eq__(other)
         if not isinstance(other, Unit):
             return self.round(precision).__eq__(self.round(precision, value=other))
-        elif type(self) is type(other):
+        elif self._same_kind(other):
             return self.round(precision).__eq__(other.convert(self.unit).round(precision))
         else:
             msg = f"'==' not supported between instances of '{type(self)}' and '{type(other)}'."

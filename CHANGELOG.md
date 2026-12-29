@@ -37,6 +37,7 @@ All notable changes to the unyts project are documented in this file.
 - Checking if a mass rate and a volume rate are convertible without density never finished.
 - Arithmetic of a ratio with its reciprocal: `4 m/s * 2 s/m` is 8, it was `2 m2/s2`. `convertible(..., use_density=False)` is `False` for them; `convert` still gives the reciprocal.
 - `units(4, 'm/s').to('s/m')` raised `WrongUnitsError`.
+- The same units written in other way, like `1/day` and `day-1`, can be converted, added and compared.
 - Products and divisions of compound units with powers: `ft3/day` by `ft/day` is `ft2`, it was `ft/day2`, and some values were converted with the wrong factor. Parts that need a factor keep their names, like `hour/s2`.
 - Force by area units to `psi` lost the atmospheric pressure: `lbf/in2` to `psi` is 1, it was -13.7. They are also converted to `kPa`, `atm` and `barg`.
 - The inverse of units with fractional or negative powers, like `m0.5` and `g*lb-1`.

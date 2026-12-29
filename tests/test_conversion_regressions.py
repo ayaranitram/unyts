@@ -511,6 +511,22 @@ def test_mass_and_volume_rates_are_checked_fast():
     assert time.time() - start < 10
 
 
+def test_same_units_written_in_other_way():
+    rate, other = units(2, '1/day'), units(3, 'day-1')
+    for unit1, unit2 in (('1/day', 'day-1'), ('m3/day', 'm3*day-1'), ('m/s', 's-1*m'), ('day-1', '1/day')):
+        result = units(2, unit1).to(unit2)
+        assert (result.value, result.unit) == (pytest.approx(2), unit2)
+    assert ((rate + other).value, (rate + other).unit) == (5, '1/day')
+    assert ((other + rate).value, (other + rate).unit) == (5, 'day-1')
+    assert ((rate - other).value, (rate - other).unit) == (-1, '1/day')
+    assert rate < other and rate <= other and other > rate and other >= rate and rate != other
+    assert units(24, '1/day') == units(1, 'hour-1')
+    # different dimensions are not added or compared
+    assert type(units(2, 'm') + other) is tuple
+    with pytest.raises(TypeError):
+        units(2, 'm') < other
+
+
 def test_operations_with_simpandas_objects():
     # simpandas objects are Series, but they must operate with the units before being used as numbers
     class Sim(pd.Series):
