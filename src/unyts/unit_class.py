@@ -72,6 +72,11 @@ class UnytType(type):
         return self.__name__
 
 
+def _is_simpandas(other) -> bool:
+    """Return True for the objects from SimPandas, that have their own units."""
+    return hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame')
+
+
 class Unit(object, metaclass=UnytType):
     """
     A class to cope with values associated to units, its arithmetic and logic
@@ -221,6 +226,8 @@ class Unit(object, metaclass=UnytType):
 
     def __add__(self, other):
         """Return the sum of the current Unit object and another value, handling unit conversions as necessary."""
+        if _is_simpandas(other):
+            return other.__radd__(self)  # it takes care of the units
         from .units.unitless import Dimensionless, Percentage
         if isinstance(other, Unit):
             if other.kind is self.kind:
@@ -251,8 +258,6 @@ class Unit(object, metaclass=UnytType):
             return tuple(result) if flag else other + (self,)
         elif self.kind is Percentage:
             return self.kind((self.value + other) * 100, self.unit)
-        elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
-            return other.__radd__(self)
         elif isinstance(other, _numeric):
             return self.kind(self.value + other, self.unit)
         else:
@@ -264,6 +269,8 @@ class Unit(object, metaclass=UnytType):
 
     def __mul__(self, other):
         """Return the product of the current Unit object and another value, handling unit conversions as necessary."""
+        if _is_simpandas(other):
+            return other.__rmul__(self)  # it takes care of the units
         from .units.unitless import Dimensionless, Percentage
         from .units.define import units
         if isinstance(other, Unit):
@@ -291,8 +298,6 @@ class Unit(object, metaclass=UnytType):
             return tuple(result)
         elif self.kind is Percentage:
             return self.kind(self.value * other * 100, self.unit)
-        elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
-            return other.__rmul__(self)
         elif isinstance(other, _numeric):
             return self.kind(self.value * other, self.unit)
         else:
@@ -304,6 +309,9 @@ class Unit(object, metaclass=UnytType):
 
     def __pow__(self, other):
         """Return the power of the current Unit object raised to another value, handling unit conversions as necessary."""
+        if _is_simpandas(other):
+            # SimPandas does not have its own reflected power, the one from Pandas would lose the units
+            raise NotImplementedError(f"Power of {type(self)} to {type(other)} not implemented.")
         from .units.unitless import Dimensionless, Percentage
         from .units.define import units
         if isinstance(other, Unit):
@@ -341,8 +349,6 @@ class Unit(object, metaclass=UnytType):
             else:
                 pow_units = _unit_base_power(self.unit)[0] + str(pow_units)
             return units(self.value ** other, pow_units)
-        elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
-            return other.__rpow__(self)
         else:
             raise NotImplementedError(f"Power of {type(self)} to {type(other)} not implemented.")
 
@@ -359,6 +365,8 @@ class Unit(object, metaclass=UnytType):
 
     def __sub__(self, other):
         """Return the difference of the current Unit object and another value, handling unit conversions as necessary."""
+        if _is_simpandas(other):
+            return other.__rsub__(self)  # it takes care of the units
         # return self.__add__(other * -1)
         from .units.unitless import Dimensionless, Percentage
         if isinstance(other, Unit):
@@ -390,8 +398,6 @@ class Unit(object, metaclass=UnytType):
             return tuple(result) if flag else tuple(result) + (self,)
         elif self.kind is Percentage:
             return self.kind((self.value - other) * 100, self.unit)
-        elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
-            return other.__rsub__(self)
         elif isinstance(other, _numeric):
             return self.kind(self.value - other, self.unit)
         else:
@@ -403,6 +409,8 @@ class Unit(object, metaclass=UnytType):
 
     def __truediv__(self, other):
         """Return the quotient of the current Unit object and another value, handling unit conversions as necessary."""
+        if _is_simpandas(other):
+            return other.__rtruediv__(self)  # it takes care of the units
         from .units.unitless import Dimensionless, Percentage
         from .units.define import units
         if isinstance(other, Unit):
@@ -427,8 +435,6 @@ class Unit(object, metaclass=UnytType):
             return tuple(result)
         elif self.kind is Percentage:
             return self.kind(self.value / other * 100, self.unit)
-        elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
-            return other.__rtruediv__(self)
         elif isinstance(other, _numeric):
             return units(self.value / other, self.unit)
         else:
@@ -449,6 +455,8 @@ class Unit(object, metaclass=UnytType):
 
     def __floordiv__(self, other):
         """Return the quotient of the current Unit object and another value, handling unit conversions as necessary."""
+        if _is_simpandas(other):
+            return other.__rfloordiv__(self)  # it takes care of the units
         from .units.unitless import Dimensionless, Percentage
         from .units.define import units
         if isinstance(other, Unit):
@@ -475,8 +483,6 @@ class Unit(object, metaclass=UnytType):
             return self.kind(self.value // other * 100, self.unit)
         elif isinstance(other, _numeric):
             return self.kind(self.value // other, self.unit)
-        elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
-            return other.__rfloordiv__(self)
         else:
             raise NotImplementedError(f"Division of {type(self)} by {type(other)} not implemented.")
 
@@ -495,6 +501,8 @@ class Unit(object, metaclass=UnytType):
 
     def __matmul__(self, other):
         """Return the quotient of the current Unit object and another value, without making unit conversions. Useful to calculate ratios of units."""
+        if _is_simpandas(other):
+            return other.__rmatmul__(self)  # it takes care of the units
         from .units.unitless import Dimensionless, Percentage
         from .units.define import units
         if isinstance(other, Unit):
@@ -515,13 +523,13 @@ class Unit(object, metaclass=UnytType):
             return self.kind(self.value / other * 100, self.unit)
         elif isinstance(other, _numeric):
             return self.kind(self.value / other, self.unit)
-        elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
-            return other.__rmatmul__(self)
         else:
             raise NotImplementedError(f"Division of {type(self)} by {type(other)} not implemented.")
 
     def __mod__(self, other):
         """Return the remainder of the current Unit object divided by another value, handling unit conversions as necessary."""
+        if _is_simpandas(other):
+            return other.__rmod__(self)  # it takes care of the units
         from .units.unitless import Dimensionless, Percentage
         from .units.define import units
         if isinstance(other, Unit):
@@ -549,14 +557,12 @@ class Unit(object, metaclass=UnytType):
             return self.kind(self.value % other * 100, self.unit)
         elif isinstance(other, _numeric):
             return self.kind(self.value % other, self.unit)
-        elif hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
-            return other.__rmod__(self)
         else:
             raise NotImplementedError(f"Module of {type(self)} when divided by {type(other)} not implemented.")
 
     def __lt__(self, other) -> bool:
         """Return whether the current Unit object is less than another value, handling unit conversions as necessary."""
-        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+        if _is_simpandas(other):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value < other
@@ -568,7 +574,7 @@ class Unit(object, metaclass=UnytType):
 
     def __le__(self, other) -> bool:
         """Return whether the current Unit object is less than or equal to another value, handling unit conversions as necessary."""
-        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+        if _is_simpandas(other):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value <= other
@@ -580,7 +586,7 @@ class Unit(object, metaclass=UnytType):
 
     def __eq__(self, other) -> bool:
         """Return whether the current Unit object is equal to another value, handling unit conversions as necessary."""
-        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+        if _is_simpandas(other):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value == other
@@ -592,7 +598,7 @@ class Unit(object, metaclass=UnytType):
 
     def __ne__(self, other):
         """Return whether the current Unit object is not equal to another value, handling unit conversions as necessary."""
-        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+        if _is_simpandas(other):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value != other
@@ -604,7 +610,7 @@ class Unit(object, metaclass=UnytType):
 
     def __ge__(self, other):
         """Return whether the current Unit object is greater than or equal to another value, handling unit conversions as necessary."""
-        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+        if _is_simpandas(other):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value >= other
@@ -616,7 +622,7 @@ class Unit(object, metaclass=UnytType):
 
     def __gt__(self, other):
         """Return whether the current Unit object is greater than another value, handling unit conversions as necessary."""
-        if hasattr(other, 'type') and other.type in ('SimSeries', 'SimDataFrame'):
+        if _is_simpandas(other):
             return NotImplemented  # they take care of the units
         if not isinstance(other, Unit):
             return self.value > other

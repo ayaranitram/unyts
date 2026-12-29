@@ -511,6 +511,22 @@ def test_mass_and_volume_rates_are_checked_fast():
     assert time.time() - start < 10
 
 
+def test_operations_with_simpandas_objects():
+    # simpandas objects are Series, but they must operate with the units before being used as numbers
+    class Sim(pd.Series):
+        type = 'SimSeries'
+
+        def _reflected(self, other):
+            return 'operated by SimSeries'
+        __radd__ = __rsub__ = __rmul__ = __rtruediv__ = __rfloordiv__ = __rmod__ = __rmatmul__ = _reflected
+    for unit in (units(7, '%'), units(7, 'fraction'), units(7, 'm'), units(7, 'm/s'), units(7, 'W')):
+        sim = Sim([1.0, 2.0])
+        for result in (unit + sim, unit - sim, unit * sim, unit / sim, unit // sim, unit % sim, unit @ sim):
+            assert result == 'operated by SimSeries'
+        with pytest.raises(NotImplementedError):
+            unit ** sim
+
+
 def test_comparison_with_simpandas_objects():
     class Sim:
         type = 'SimSeries'

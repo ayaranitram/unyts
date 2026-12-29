@@ -33,6 +33,7 @@ All notable changes to the unyts project are documented in this file.
 - Units of the division of ratios: `m/s` by `ft/s` is dimensionless, it was labelled `1/s/s`. The values were right.
 - The `@` operator kept the wrong unit when the second unit is a ratio: `m/s @ km/s` is `m/km`.
 - Comparing a unit with a SimSeries or SimDataFrame ignored their units.
+- Operations of a percentage with a SimSeries or SimDataFrame, and `//`, `%` and `@` of any unit with them, returned a unit that contained the series. Now SimPandas does the operation and returns its own object. The power raises `NotImplementedError`.
 - Checking if a mass rate and a volume rate are convertible without density never finished.
 - Arithmetic of a ratio with its reciprocal: `4 m/s * 2 s/m` is 8, it was `2 m2/s2`. `convertible(..., use_density=False)` is `False` for them; `convert` still gives the reciprocal.
 - `units(4, 'm/s').to('s/m')` raised `WrongUnitsError`.
