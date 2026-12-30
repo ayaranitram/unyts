@@ -6,6 +6,7 @@ struct SettingsView: View {
 
     // Local edit state so the user can type freely before tapping Apply.
     @State private var fvfText:     String = ""
+    @State private var densityText: String = ""
     @State private var timeoutText: String = ""
 
     var body: some View {
@@ -22,6 +23,19 @@ struct SettingsView: View {
                     Text("Formation Volume Factor (FVF)")
                 } footer: {
                     Text("Default: 1.0  — used in oil-field volume conversions")
+                }
+
+                // ── Density ───────────────────────────────────────────────────
+                Section {
+                    TextField("g/cm³", text: $densityText)
+                        .keyboardType(.decimalPad)
+                    Button("Apply Density") {
+                        if let v = parseNumber(densityText), v > 0 { appState.density = v }
+                    }
+                } header: {
+                    Text("Density (g/cm³)")
+                } footer: {
+                    Text("Default: 0.997 (water)  — used to convert between volume and mass")
                 }
 
                 // ── Timeout ───────────────────────────────────────────────────
@@ -46,6 +60,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .onAppear {
                 fvfText     = String(appState.fvf)
+                densityText = String(appState.density)
                 timeoutText = String(appState.timeoutMs)
             }
         }

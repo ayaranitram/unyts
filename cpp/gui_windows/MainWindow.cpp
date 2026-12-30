@@ -189,6 +189,7 @@ void MainWindow::buildMenus()
     // ── Options ───────────────────────────────────────────────────────────────
     auto* optMenu = menuBar()->addMenu("&Options");
     optMenu->addAction("Set FVF…",       this, &MainWindow::onSetFvf);
+    optMenu->addAction("Set density…",   this, &MainWindow::onSetDensity);
     optMenu->addAction("Set timeout…",   this, &MainWindow::onSetTimeout);
 
     // Toggle path display
@@ -404,6 +405,20 @@ void MainWindow::onSetFvf()
         fvf_ = val;
         unyts::global_graph().fvf = val;   // used by unyts::convert
         setStatus(QString("FVF set to %1").arg(val));
+    }
+}
+
+void MainWindow::onSetDensity()
+{
+    bool ok = false;
+    double val = QInputDialog::getDouble(this,
+        "Density",
+        "Density to convert between volume and mass, in g/cm³:",
+        density_, 0.000001, 1000.0, 6, &ok);
+    if (ok) {
+        density_ = val;
+        unyts::global_graph().density = val;   // used by unyts::convert
+        setStatus(QString("Density set to %1 g/cm³").arg(val));
     }
 }
 

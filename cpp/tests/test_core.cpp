@@ -581,6 +581,21 @@ static void test_capi_integration() {
     CHECK_NEAR(f, 2.0, 1e-9);
     CHECK(unyts_convert(other, 1.0, "rm3", "sm3", &v) == UNYTS_OK);
     CHECK_NEAR(v, 1.0, 1e-9);
+
+    // and the density, that is 0.997 g/cm3 by default
+    CHECK(unyts_get_density(ctx) == 0.997);
+    unyts_set_density(ctx, 0.85);
+    CHECK(unyts_convert(ctx, 1.0, "m3", "kg", &v) == UNYTS_OK);
+    CHECK_NEAR(v, 850.0, 1e-9);
+    CHECK(unyts_convert(ctx, 850.0, "kg/day", "m3/day", &v) == UNYTS_OK);
+    CHECK_NEAR(v, 1.0, 1e-9);
+    CHECK(unyts_conversion_factor(ctx, "m3", "kg", &f) == UNYTS_OK);
+    CHECK_NEAR(f, 850.0, 1e-9);
+    CHECK(unyts_convert(other, 1.0, "m3", "kg", &v) == UNYTS_OK);
+    CHECK_NEAR(v, 997.0, 1e-9);
+    CHECK_NEAR(unyts::global_graph().density, 0.997, 1e-12);
+    for (double invalid : {0.0, -1.0, std::nan(""), HUGE_VAL}) unyts_set_density(ctx, invalid);
+    CHECK(unyts_get_density(ctx) == 0.85);
     unyts_destroy(other);
     CHECK(unyts_conversion_factor(ctx, "degC", "K", &f) == UNYTS_ERR_NO_PATH);
 

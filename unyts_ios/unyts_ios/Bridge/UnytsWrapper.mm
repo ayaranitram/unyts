@@ -88,6 +88,13 @@ static NSString * const kUnytsErrorDomain = @"com.unyts";
     unyts_set_fvf(_ctx, fvf);
 }
 
+- (double)density {
+    return unyts_get_density(_ctx);
+}
+- (void)setDensity:(double)density {
+    unyts_set_density(_ctx, density);
+}
+
 - (NSInteger)timeoutMs {
     return (NSInteger)unyts_get_timeout_ms(_ctx);
 }

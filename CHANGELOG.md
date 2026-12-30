@@ -21,6 +21,7 @@ All notable changes to the unyts project are documented in this file.
 - `reciprocal()` method for the units, the same as `1/x` and `x**-1`, and `reciprocal=True` argument for `convert`: `convert(50000, 'scf/stb', 'stb/MMscf', reciprocal=True)` is 20. It works also when both ratios have the same name, like `sm3/sm3`.
 - `use_density` argument for `convertible`.
 - Density is also applied to rates and ratios, like `m3/day` to `kg/day`, also in the C++ engine.
+- Density setting, in g/cm³, in the Android, iOS and Windows apps, and `unyts_set_density` and `unyts_get_density` in the C API. The default is 0.997, as in Python.
 - The tests in GitHub compare the results of the C++ engine with Python.
 
 ### Fixed
@@ -46,6 +47,7 @@ All notable changes to the unyts project are documented in this file.
 - Products and divisions of compound units with powers: `ft3/day` by `ft/day` is `ft2`, it was `ft/day2`, and some values were converted with the wrong factor. Parts that need a factor keep their names, like `hour/s2`.
 - Force by area units to `psi` lost the atmospheric pressure: `lbf/in2` to `psi` is 1, it was -13.7. They are also converted to `kPa`, `atm` and `barg`.
 - The inverse of units with fractional or negative powers, like `m0.5` and `g*lb-1`.
+- Manual: the examples of `set_density` had values in kg/m³, but a number without units is in g/cm³, the masses were 1000 times too high.
 - Names of volumes that could not be converted: `cubic rod`, `USounce`, `UKounce`, `oil gallon` (the US gallon, 42 are an `oil barrel`) and other ways to write `stm3`, like `stm³` and `KSTM^3`.
 - C++ engine: 239 names of volumes accepted by Python were not known, like `gallons`, `ft^2*ft` and `cubic_foot`.
 - C++ engine: the cache file saved by other version could remove conversions, now it is used only if it has the same units.

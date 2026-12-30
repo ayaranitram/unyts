@@ -47,6 +47,12 @@ final class UnytsService: ObservableObject {
         set { wrapper.fvf = newValue }
     }
 
+    /// Density in g/cm³ used to convert between volume and mass.
+    var density: Double {
+        get { wrapper.density }
+        set { wrapper.density = newValue }
+    }
+
     var timeoutMs: Int {
         get { wrapper.timeoutMs }
         set { wrapper.timeoutMs = newValue }

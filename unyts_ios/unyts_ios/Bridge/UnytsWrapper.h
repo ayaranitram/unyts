@@ -40,6 +40,9 @@ NS_ASSUME_NONNULL_BEGIN
 /** Formation Volume Factor (default 1.0). */
 @property(nonatomic) double fvf;
 
+/** Density in g/cm3 used to convert between volume and mass (default 0.997). */
+@property(nonatomic) double density;
+
 /** Search timeout in milliseconds (default 5000). */
 @property(nonatomic) NSInteger timeoutMs;
 

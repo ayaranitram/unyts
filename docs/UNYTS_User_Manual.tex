@@ -1417,17 +1417,18 @@ The user can explicitly bridge otherwise disconnected dimensions by setting phys
 \begin{lstlisting}[style=pythonstyle, caption={Bridging mass and volume with density}]
 import unyts
 
-# Without density: fails fast with NoConversionFoundError
-# convert(1, 'liter', 'kg')  # -> error
-
-# Set density bridge
-unyts.set_density(997)  # g/cm3 (water at 25 C)
-
-# Now works: volume <-> mass via density
+# The default density is 0.997 g/cm3 (water at 25 C)
 result = unyts.convert(1, 'liter', 'kg')  # -> 0.997 kg
+
+# Set the density of other fluid, in g/cm3 ...
+unyts.set_density(0.85)
+result = unyts.convert(1, 'liter', 'kg')  # -> 0.85 kg
+
+# ... or in other units
+unyts.set_density(850, 'kg/m3')
 \end{lstlisting}
 
-Setting the density effectively adds a temporary edge connecting the volume subgraph to the mass subgraph, enabling the search to traverse between these previously disconnected worlds.
+The density effectively adds an edge connecting the volume subgraph to the mass subgraph, enabling the search to traverse between these previously disconnected worlds.
 
 \subsection{Error Handling as a Feature}
 
@@ -1883,11 +1884,11 @@ Once set, enables conversions like \texttt{convert(10, 'rb', 'sm3')} using FVF c
 
 \subsection{Set Density}
 
-Constant density for volume ↔ mass conversions. Enter in:
+Constant density for volume ↔ mass conversions. A number without units is in \texttt{g/cm³}. Enter in:
 
 \begin{itemize}
-\item Default: \texttt{997 g/cm³}
-\item With units: \texttt{8.34 lb/gal}
+\item Default: \texttt{0.997 g/cm³}
+\item With units: \texttt{997 kg/m³} or \texttt{8.32 lb/gal}
 \end{itemize}
 
 Enables conversions between incompatible dimensions, e.g., \texttt{convert(1, 'liter', 'kg')} using density bridge.
@@ -2269,12 +2270,14 @@ Bridge volume and mass:
 \begin{lstlisting}[style=pythonstyle]
 import unyts
 
-# Set density for volume ↔ mass conversions
-unyts.set_density(997)  # g/cm³ (water at 25°C)
-
-# Now enables:
+# Default density for volume ↔ mass conversions: 0.997 g/cm³ (water at 25°C)
 mass = unyts.convert(1, 'liter', 'kg')  # → 0.997 kg
-volume = unyts.convert(500, 'g', 'ml')  # → ~500.5 ml
+volume = unyts.convert(500, 'g', 'ml')  # → ~501.5 ml
+
+# Set the density of other fluid, in g/cm³ or in other units
+unyts.set_density(0.85)
+unyts.set_density(850, 'kg/m3')
+mass = unyts.convert(1, 'liter', 'kg')  # → 0.85 kg
 \end{lstlisting}
 
 \section{Type Checking and Subclasses}
@@ -2388,13 +2391,13 @@ pip install unyts
 \textbf{Causes and Solutions:}
 
 \begin{enumerate}
-\item \textbf{Incompatible dimensions:} Cannot convert length to mass without density
+\item \textbf{Incompatible dimensions:} Cannot convert length to mass. Volume and mass are converted using the density
 \begin{lstlisting}[style=pythonstyle]
 # Won't work: different dimensions
 convert(10, 'kg', 'm')  # ✗ Mass ≠ Length
 
-# Solution: set density bridge
-unyts.set_density(1000)  # kg/m³
+# Volume and mass can be converted, using the density
+unyts.set_density(1000, 'kg/m3')
 convert(10, 'kg', 'liter')  # ✓ Mass → Volume via density
 \end{lstlisting}
 
@@ -2822,7 +2825,7 @@ units_network.set_conversion('furlong', 'hectometer', 0.20117)
 
 # Persist for next session
 units_network.set_fvf(1.25)      # Petroleum FVF
-unyts.set_density(850)           # Custom density in kg/m³
+unyts.set_density(0.85)          # Custom density in g/cm³
 \end{lstlisting}
 
 See the Python API Reference chapter for detailed API documentation.

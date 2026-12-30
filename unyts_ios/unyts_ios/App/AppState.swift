@@ -22,11 +22,17 @@ final class AppState: ObservableObject {
 
     // ── Persisted settings ────────────────────────────────────────────────────
     @AppStorage("fvf")       private var storedFvf:       Double = 1.0
+    @AppStorage("density")   private var storedDensity:   Double = 0.997  // g/cm³
     @AppStorage("timeoutMs") private var storedTimeoutMs: Int    = 5000
 
     var fvf: Double {
         get { storedFvf }
         set { storedFvf = newValue; service.fvf = newValue; toValue = "" }
+    }
+
+    var density: Double {
+        get { storedDensity }
+        set { storedDensity = newValue; service.density = newValue; toValue = "" }
     }
 
     var timeoutMs: Int {
@@ -37,6 +43,7 @@ final class AppState: ObservableObject {
     init() {
         // Restore persisted settings into the native context.
         service.fvf       = storedFvf
+        service.density   = storedDensity
         service.timeoutMs = storedTimeoutMs
     }
 

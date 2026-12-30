@@ -22,7 +22,7 @@
 
     <!--
       Required Reason APIs used by this app.
-      UserDefaults (@AppStorage) is used to persist FVF and timeout settings.
+      UserDefaults (@AppStorage) is used to persist FVF, density and timeout settings.
     -->
     <key>NSPrivacyAccessedAPITypes</key>
     <array>

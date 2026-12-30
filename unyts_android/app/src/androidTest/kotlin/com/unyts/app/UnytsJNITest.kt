@@ -79,6 +79,18 @@ class UnytsJNITest {
     }
 
     @Test
+    fun density_is_used_in_conversions() {
+        assertEquals(0.997, UnytsJNI.nativeGetDensity(), 1e-9)
+        UnytsJNI.nativeSetDensity(0.85)
+        try {
+            assertEquals(0.85, UnytsJNI.nativeGetDensity(), 1e-9)
+            assertEquals(850.0, UnytsJNI.nativeConvert(1.0, "m3", "kg"), 1e-6)
+        } finally {
+            UnytsJNI.nativeSetDensity(0.997) // restore default
+        }
+    }
+
+    @Test
     fun timeout_roundtrip() {
         UnytsJNI.nativeSetTimeoutMs(3000)
         assertEquals(3000, UnytsJNI.nativeGetTimeoutMs())

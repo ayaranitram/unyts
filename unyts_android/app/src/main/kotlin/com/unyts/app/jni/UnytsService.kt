@@ -25,6 +25,7 @@ class UnytsService(private val context: Context) {
 
     companion object {
         private val KEY_FVF        = doublePreferencesKey("fvf")
+        private val KEY_DENSITY    = doublePreferencesKey("density")
         private val KEY_TIMEOUT_MS = intPreferencesKey("timeout_ms")
     }
 
@@ -65,11 +66,16 @@ class UnytsService(private val context: Context) {
 
     fun setFvf(fvf: Double)       = UnytsJNI.nativeSetFvf(fvf)
     fun getFvf(): Double          = UnytsJNI.nativeGetFvf()
+    fun setDensity(density: Double) = UnytsJNI.nativeSetDensity(density)
+    fun getDensity(): Double      = UnytsJNI.nativeGetDensity()
     fun setTimeoutMs(ms: Int)     = UnytsJNI.nativeSetTimeoutMs(ms)
     fun getTimeoutMs(): Int       = UnytsJNI.nativeGetTimeoutMs()
 
     /** Persisted FVF (restored on next launch via DataStore). */
     val fvfFlow: Flow<Double> = context.dataStore.data.map { it[KEY_FVF] ?: 1.0 }
+
+    /** Persisted density in g/cm³ (restored on next launch via DataStore). */
+    val densityFlow: Flow<Double> = context.dataStore.data.map { it[KEY_DENSITY] ?: 0.997 }
 
     /** Persisted timeout (restored on next launch via DataStore). */
     val timeoutFlow: Flow<Int> = context.dataStore.data.map { it[KEY_TIMEOUT_MS] ?: 5000 }
@@ -77,6 +83,11 @@ class UnytsService(private val context: Context) {
     suspend fun persistFvf(fvf: Double) {
         setFvf(fvf)
         context.dataStore.edit { it[KEY_FVF] = fvf }
+    }
+
+    suspend fun persistDensity(density: Double) {
+        setDensity(density)
+        context.dataStore.edit { it[KEY_DENSITY] = density }
     }
 
     suspend fun persistTimeoutMs(ms: Int) {

@@ -176,5 +176,6 @@ class ConvertViewModelLogicTest {
         assertTrue(state.copy(toValue = "3.28").hasSameInput(state))
         assertFalse(state.copy(toUnit = "in").hasSameInput(state))
         assertFalse(state.copy(fromValue = "2").hasSameInput(state))
+        assertFalse(state.copy(density = 0.85).hasSameInput(state))
     }
 }

@@ -160,7 +160,7 @@ Requires `openpyxl` or `pandas` to be installed.
 | `set_timeout(seconds)` | Maximum time allowed per search (default 30 s) |
 | `set_parallel(flag)` | Enable or disable parallel search threads |
 | `set_fvf(value)` | Set the formation volume factor for reservoir conversions |
-| `set_density(value)` | Set the default density for mass ↔ volume conversions |
+| `set_density(value, units='g/cm3')` | Set the default density for mass ↔ volume conversions, 0.997 g/cm³ if it is not set |
 | `get_density()` / `get_fvf()` | Retrieve current density / FVF values |
 | `set_logging_level(level)` | Adjust log verbosity: `'DEBUG'`, `'INFO'`, `'WARNING'`, `'ERROR'` |
 | `reset_default_parameters()` | Restore all tuning/configuration parameters to package defaults |

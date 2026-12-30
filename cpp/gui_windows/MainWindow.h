@@ -9,7 +9,7 @@
 //         | status label (time)     |
 //   ─ conversion path label (optional, scrolling marquee) ─
 //
-// Menu: File | Options (FVF, timeout, algorithm) | Help
+// Menu: File | Options (FVF, density, timeout, algorithm) | Help
 
 #pragma once
 
@@ -41,6 +41,7 @@ private slots:
 
     // Menus
     void onSetFvf();
+    void onSetDensity();
     void onSetTimeout();
     void onLoadMemory();
     void onSaveMemory();
@@ -69,6 +70,7 @@ private:
     // ── State ────────────────────────────────────────────────────────────────
     QStringList  allUnits_;          // populated from C++ engine on startup
     double       fvf_       = 1.0;
+    double       density_   = 0.997;  // g/cm3
     int          timeoutMs_ = 5000;
     bool         printPath_ = false;
 

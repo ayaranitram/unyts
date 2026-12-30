@@ -21,6 +21,7 @@ fun SettingsScreen(
 
     // Local text state so the user can type freely before pressing Apply.
     var fvfText     by remember(state.fvf)       { mutableStateOf(state.fvf.toString()) }
+    var densityText by remember(state.density)   { mutableStateOf(state.density.toString()) }
     var timeoutText by remember(state.timeoutMs) { mutableStateOf(state.timeoutMs.toString()) }
 
     Column(
@@ -49,6 +50,26 @@ fun SettingsScreen(
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Apply FVF") }
+
+        HorizontalDivider()
+
+        // ── Density ───────────────────────────────────────────────────────────
+        OutlinedTextField(
+            value         = densityText,
+            onValueChange = { densityText = it },
+            label         = { Text("Density (g/cm³)") },
+            supportingText = { Text("Default: 0.997 (water)  — used to convert between volume and mass") },
+            modifier      = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine    = true,
+        )
+        Button(
+            onClick  = {
+                val v = parseNumber(densityText)
+                if (v != null && v > 0.0) viewModel.onUpdateDensity(v)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Apply Density") }
 
         HorizontalDivider()
 

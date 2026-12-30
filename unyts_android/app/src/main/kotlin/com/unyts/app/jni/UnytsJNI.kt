@@ -26,6 +26,11 @@ object UnytsJNI {
 
     external fun nativeSetFvf(fvf: Double)
     external fun nativeGetFvf(): Double
+
+    /** Density in g/cm³ used to convert between volume and mass. */
+    external fun nativeSetDensity(density: Double)
+    external fun nativeGetDensity(): Double
+
     external fun nativeSetTimeoutMs(ms: Int)
     external fun nativeGetTimeoutMs(): Int
 

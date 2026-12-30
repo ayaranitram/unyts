@@ -48,7 +48,7 @@ extern "C" {
  *
  * The context currently wraps the global singleton graph but is exposed as
  * an opaque pointer to keep the API stable if per-context state is added
- * later (e.g. per-context FVF, timeout, or loaded parameter file).
+ * later (e.g. per-context FVF, density, timeout, or loaded parameter file).
  */
 typedef struct UnytsContext UnytsContext;
 
@@ -145,6 +145,14 @@ UNYTS_API int unyts_is_known_unit(UnytsContext* ctx, const char* unit_name);
  */
 UNYTS_API void   unyts_set_fvf(UnytsContext* ctx, double fvf);
 UNYTS_API double unyts_get_fvf(UnytsContext* ctx);
+
+/**
+ * Set the density in g/cm3 used to convert between volume and mass (default
+ * 0.997, water). This mirrors set_density in the Python API. Values that are not
+ * positive and finite are ignored.
+ */
+UNYTS_API void   unyts_set_density(UnytsContext* ctx, double density);
+UNYTS_API double unyts_get_density(UnytsContext* ctx);
 
 /**
  * Set the BFS/DFS search timeout in milliseconds (default 5000 ms).

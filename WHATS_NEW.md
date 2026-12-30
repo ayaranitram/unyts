@@ -105,7 +105,7 @@ python -m unyts
 | `set_logging_level(level)` | Adjust log verbosity at runtime (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
 | `reset_default_parameters()` | Restore all tuning/configuration parameters to package defaults |
 | `set_fvf(value)` | Set the formation‑volume‑factor for reservoir conversions |
-| `set_density(value)` | Set the default density for mass ↔ volume conversions |
+| `set_density(value, units='g/cm3')` | Set the default density for mass ↔ volume conversions, 0.997 g/cm³ if it is not set |
 | `is_Unit(obj)` | Check whether an object is a Unit instance |
 | `valid_unit(string)` | Validate a unit string against the loaded dictionary |
 

@@ -90,6 +90,8 @@ int main(void) {
     /* ── Context config ──────────────────────────────────────────────── */
     unyts_set_fvf(ctx, 1.05);
     check("set/get FVF", unyts_get_fvf(ctx) == 1.05);
+    unyts_set_density(ctx, 0.85);
+    check("set/get density", unyts_get_density(ctx) == 0.85);
     unyts_set_timeout_ms(ctx, 3000);
     check("set/get timeout", unyts_get_timeout_ms(ctx) == 3000);
 

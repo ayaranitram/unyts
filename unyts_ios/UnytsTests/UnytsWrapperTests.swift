@@ -125,6 +125,16 @@ final class UnytsWrapperTests: XCTestCase {
         XCTAssertEqual(result, 0.5, accuracy: 1e-9)
     }
 
+    func testDensityIsUsedInConversions() throws {
+        let original = wrapper.density
+        XCTAssertEqual(original, 0.997, accuracy: 1e-9)
+        defer { wrapper.density = original }
+        wrapper.density = 0.85
+        var result = 0.0
+        XCTAssertNoThrow(try wrapper.convertValue(1.0, fromUnit: "m3", toUnit: "kg", outValue: &result))
+        XCTAssertEqual(result, 850.0, accuracy: 1e-6)
+    }
+
     // ── Timeout roundtrip ─────────────────────────────────────────────────────
 
     func testTimeoutRoundtrip() {

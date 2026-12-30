@@ -1,6 +1,6 @@
 // capi/unyts_capi.cpp — Implementation of the pure-C public API.
 //
-// Each UnytsContext wraps per-context state (FVF, timeout) on top of the
+// Each UnytsContext wraps per-context state (FVF, density, timeout) on top of the
 // global graph/registry singleton that is shared across all contexts in the
 // same process.  Graph initialisation is therefore performed only once.
 //
@@ -16,6 +16,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <cmath>
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Internal context definition
@@ -23,6 +24,7 @@
 
 struct UnytsContext {
     double fvf        = 1.0;
+    double density    = 0.997;   // g/cm3
     int    timeout_ms = 5000;
 };
 
@@ -36,13 +38,17 @@ namespace {
 class ContextSettings {
 public:
     explicit ContextSettings(const UnytsContext& ctx)
-        : timeout_ms_(unyts::get_search_timeout_ms()), fvf_(unyts::global_graph().fvf) {
+        : timeout_ms_(unyts::get_search_timeout_ms()),
+          fvf_(unyts::global_graph().fvf),
+          density_(unyts::global_graph().density) {
         unyts::set_search_timeout_ms(ctx.timeout_ms);
         unyts::global_graph().fvf = ctx.fvf;
+        unyts::global_graph().density = ctx.density;
     }
     ~ContextSettings() {
         unyts::set_search_timeout_ms(timeout_ms_);
         unyts::global_graph().fvf = fvf_;
+        unyts::global_graph().density = density_;
     }
     ContextSettings(const ContextSettings&) = delete;
     ContextSettings& operator=(const ContextSettings&) = delete;
@@ -50,6 +56,7 @@ public:
 private:
     int    timeout_ms_;
     double fvf_;
+    double density_;
 };
 
 } // anonymous namespace
@@ -182,6 +189,16 @@ UNYTS_API void unyts_set_fvf(UnytsContext* ctx, double fvf)
 UNYTS_API double unyts_get_fvf(UnytsContext* ctx)
 {
     return ctx ? ctx->fvf : 1.0;
+}
+
+UNYTS_API void unyts_set_density(UnytsContext* ctx, double density)
+{
+    if (ctx && std::isfinite(density) && density > 0.0) ctx->density = density;
+}
+
+UNYTS_API double unyts_get_density(UnytsContext* ctx)
+{
+    return ctx ? ctx->density : 0.997;
 }
 
 UNYTS_API void unyts_set_timeout_ms(UnytsContext* ctx, int timeout_ms)

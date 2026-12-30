@@ -24,12 +24,14 @@ data class ConvertUiState(
     val allUnits:     List<String> = emptyList(),
     val isLoading:    Boolean = false,
     val fvf:          Double  = 1.0,
+    val density:      Double  = 0.997,  // g/cm³
     val timeoutMs:    Int     = 5000,
     val history:      List<ConversionRecord> = emptyList(),
 ) {
     /** True if the units and the value to convert are the same in both states. */
     fun hasSameInput(other: ConvertUiState) =
-        fromUnit == other.fromUnit && toUnit == other.toUnit && fromValue == other.fromValue && fvf == other.fvf
+        fromUnit == other.fromUnit && toUnit == other.toUnit && fromValue == other.fromValue &&
+        fvf == other.fvf && density == other.density
 
     /** Exchange the units. The result becomes the value to convert, if there is one. */
     fun swapped() = copy(
@@ -59,6 +61,13 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
             service.fvfFlow.collect { fvf ->
                 service.setFvf(fvf)
                 _uiState.update { it.copy(fvf = fvf) }
+            }
+        }
+        // Restore persisted density.
+        viewModelScope.launch {
+            service.densityFlow.collect { density ->
+                service.setDensity(density)
+                _uiState.update { it.copy(density = density) }
             }
         }
         // Restore persisted timeout.
@@ -137,6 +146,11 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
     fun onUpdateFvf(fvf: Double) {
         viewModelScope.launch { service.persistFvf(fvf) }
         _uiState.update { it.copy(fvf = fvf, toValue = "") }
+    }
+
+    fun onUpdateDensity(density: Double) {
+        viewModelScope.launch { service.persistDensity(density) }
+        _uiState.update { it.copy(density = density, toValue = "") }
     }
 
     fun onUpdateTimeoutMs(ms: Int) {

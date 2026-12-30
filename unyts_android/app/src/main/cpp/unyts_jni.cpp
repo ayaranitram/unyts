@@ -150,6 +150,18 @@ Java_com_unyts_app_jni_UnytsJNI_nativeGetFvf(JNIEnv*, jobject)
 }
 
 JNIEXPORT void JNICALL
+Java_com_unyts_app_jni_UnytsJNI_nativeSetDensity(JNIEnv*, jobject, jdouble density)
+{
+    if (g_ctx) unyts_set_density(g_ctx, (double)density);
+}
+
+JNIEXPORT jdouble JNICALL
+Java_com_unyts_app_jni_UnytsJNI_nativeGetDensity(JNIEnv*, jobject)
+{
+    return g_ctx ? (jdouble)unyts_get_density(g_ctx) : 0.997;
+}
+
+JNIEXPORT void JNICALL
 Java_com_unyts_app_jni_UnytsJNI_nativeSetTimeoutMs(JNIEnv*, jobject, jint ms)
 {
     if (g_ctx) unyts_set_timeout_ms(g_ctx, (int)ms);
