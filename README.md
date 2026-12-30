@@ -37,6 +37,9 @@ where:
 - _value_ is a number (int, float, numpy.array, etc)  
 - *from_units* is a string defining the units of _value_ (i.e.: 'ft')  
 - *to_units* is a string representing the units to convert _value_ (i.e.: 'km')  
+
+The result is the same quantity in other units. To convert the inverse of a ratio, like a gas-oil ratio to an oil-gas ratio, use `reciprocal=True`:  
+`convert(50000, 'scf/stb', 'stb/MMscf', reciprocal=True)` returns 20  
   
 ### To create instances of the _Unit_ class using the `units()` function:  
 `from unyts import units`  

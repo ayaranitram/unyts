@@ -511,6 +511,66 @@ def test_mass_and_volume_rates_are_checked_fast():
     assert time.time() - start < 10
 
 
+@pytest.mark.parametrize('value, from_unit, to_unit, direct, reciprocal', [
+    (3, 'kg/lb', 'lb/kg', 14.58108271, 1 / 3), (3, 'kg/lb', 'lb/g', 0.01458108271, 1 / 3000),
+    (10, 'scf/stb', 'stb/scf', 0.3172231202, 0.1), (50000, 'scf/stb', 'stb/MMscf', 1586115601.18, 20),
+    (50000, 'scf/stb', 'gal/Mscf', 66616855.25, 0.84), (3, 'g/kg', 'kg/g', 3e-6, 1 / 3),
+    (2500, 'sm3/sm3', 'sm3/ksm3', 2500000, 0.4), (4, 'C/F', 'F/C', 12.96, 0.25),
+    # there is no direct conversion between these, both give the reciprocal
+    (4, 'm/s', 's/m', 0.25, 0.25), (800, 'kg/m3', 'm3/kg', 0.00125, 0.00125), (4, 'm/s', 's/km', 250, 250),
+])
+def test_direct_conversion_and_reciprocal_of_ratios(value, from_unit, to_unit, direct, reciprocal):
+    assert convert(value, from_unit, to_unit) == pytest.approx(direct)
+    assert convert(None, from_unit, to_unit)(value) == pytest.approx(direct)
+    assert units(value, from_unit).to(to_unit).value == pytest.approx(direct)
+    assert convert(value, from_unit, to_unit, reciprocal=True) == pytest.approx(reciprocal)
+    assert convert(None, from_unit, to_unit, reciprocal=True)(value) == pytest.approx(reciprocal)
+    assert convert(np.array([value, 0.0]), from_unit, to_unit, reciprocal=True).tolist() == [pytest.approx(reciprocal), float('inf')]
+    unit = units(value, from_unit)
+    for inverse in (unit.reciprocal(), 1 / unit, unit ** -1):
+        assert inverse.unit == (1 / unit).unit
+        assert inverse.to(to_unit).value == pytest.approx(reciprocal)
+
+
+def test_reciprocal_of_other_units():
+    for unit, value, name in (('m', 0.25, 'm-1'), ('day-1', 0.25, 'day'), ('dimensionless', 0.25, 'dimensionless')):
+        for inverse in (units(4, unit).reciprocal(), 1 / units(4, unit), units(4, unit) ** -1):
+            assert (inverse.value, inverse.unit) == (value, name)
+    assert (units(4, 'dimensionless') ** 2).unit == 'dimensionless'
+    assert (units(np.array([2, 4]), 'm') ** -1).value.tolist() == [0.5, 0.25]
+    assert convert(25, '%', 'fraction', reciprocal=True) == 4
+    assert convert(25, '%', '%', reciprocal=True) == 400
+    assert convert(0, 'scf/stb', 'stb/scf', reciprocal=True) == float('inf')
+    with pytest.raises(NoConversionFoundError):
+        convert(4, 'scf/stb', 'm', reciprocal=True)
+
+
+def test_arithmetic_does_not_mix_a_ratio_with_its_reciprocal():
+    ratio = units(50000, 'scf/stb')
+    assert ((ratio * ratio.reciprocal()).value, (ratio * ratio.reciprocal()).unit) == (1, 'dimensionless')
+    assert not convertible('scf/stb', 'stb/scf', use_density=False)
+    assert convertible('scf/stb', 'stb/scf')
+    with pytest.raises(NoConversionFoundError):
+        ratio + ratio.reciprocal()
+
+
+def test_warning_for_swapped_ratios(monkeypatch):
+    from unyts import converter
+    messages = []
+    monkeypatch.setattr(converter, '_checked_ratios', set())
+    monkeypatch.setattr(converter.logger, 'warning', lambda message, *_: messages.append(message))
+    for from_unit, to_unit in (('m/s', 's/m'), ('g/kg', 'mg/g'), ('ft/mile', 'in/ft'), ('scf/stb', 'sm3/sm3'),
+                               ('kg/lb', 'g/kg'), ('scf/stb', 'Mscf/stb'), ('stb/day', 'sm3/day')):
+        convert(1, from_unit, to_unit)
+    convert(1, 'kg/lb', 'lb/kg', reciprocal=True)
+    units(1, 'kg/lb').reciprocal().to('lb/g')
+    assert messages == []
+    for from_unit, to_unit in (('kg/lb', 'lb/kg'), ('scf/stb', 'stb/MMscf'), ('g/kg', 'kg/g')):
+        convert(1, from_unit, to_unit)
+        convert(1, from_unit, to_unit)  # shown only once
+        assert len(messages) == 1 and 'reciprocal=True' in messages.pop()
+
+
 def test_same_units_written_in_other_way():
     rate, other = units(2, '1/day'), units(3, 'day-1')
     for unit1, unit2 in (('1/day', 'day-1'), ('m3/day', 'm3*day-1'), ('m/s', 's-1*m'), ('day-1', '1/day')):

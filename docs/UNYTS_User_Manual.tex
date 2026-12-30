@@ -581,6 +581,21 @@ convert(1, 'cP/psi', 'Pa*s/kPa')  # compound traversal
 
 Chapter 4 (The Units Network) walks through exactly how the graph decomposes and solves the \texttt{stb/day/psi} conversion step by step.
 
+\section{Ratios and Their Reciprocal}
+
+A conversion always returns the same quantity in other units. The inverse quantity, like the oil-gas ratio from a gas-oil ratio, must be requested explicitly:
+
+\begin{lstlisting}[style=pythonstyle]
+convert(3, 'kg/lb', 'lb/kg')                   # -> 14.58, direct conversion
+convert(3, 'kg/lb', 'lb/kg', reciprocal=True)  # -> 0.333
+
+gor = units(50000, 'scf/stb')
+gor.reciprocal()                  # 0.00002 stb/scf, the same as 1/gor
+gor.reciprocal().to('stb/MMscf')  # 20 stb/MMscf
+\end{lstlisting}
+
+A warning is shown the first time that a ratio is converted directly to its swapped units. Ratios like \texttt{m/s} to \texttt{s/m} can only be converted using the reciprocal, so it is applied automatically.
+
 \section{Changing the Search Algorithm}
 
 Switch algorithms globally:

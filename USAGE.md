@@ -67,6 +67,23 @@ convert(1, 'km', 'm')          # 1000.0
 convert([1,2,3], 'ft', 'cm')   # [30.48, 60.96, 91.44]
 ```
 
+#### Ratios and their reciprocal
+
+A conversion always returns the same quantity in other units.  The inverse quantity, like the oil-gas ratio from a gas-oil ratio, must be requested with `reciprocal=True`, or with `1/x`, `x**-1` or `x.reciprocal()` for `Unit` instances:
+
+```python
+convert(3, 'kg/lb', 'lb/kg')                                # 14.58, direct conversion
+convert(3, 'kg/lb', 'lb/kg', reciprocal=True)               # 0.333
+convert(50000, 'scf/stb', 'stb/MMscf', reciprocal=True)     # 20.0
+convert(2500, 'sm3/sm3', 'sm3/ksm3', reciprocal=True)       # 0.4
+
+gor = units(50000, 'scf/stb')
+gor.reciprocal()                    # 0.00002 stb/scf, the same as 1/gor
+gor.reciprocal().to('stb/MMscf')    # 20 stb/MMscf
+```
+
+A warning is shown the first time that a ratio is converted directly to its swapped units, like `'scf/stb'` to `'stb/Mscf'`.  Ratios like `'m/s'` to `'s/m'` can only be converted using the reciprocal, so it is applied automatically and without a warning.
+
 ### `units(value, units)`
 
 Factory for `Unit` instances.  Performs the right subclass lookup and attaches the quantity to the value.

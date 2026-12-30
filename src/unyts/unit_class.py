@@ -245,6 +245,10 @@ class Unit(object, metaclass=UnytType):
         """Return the absolute value of the current Unit object."""
         return self.kind(abs(self.value), self.unit)
 
+    def reciprocal(self):
+        """Return the reciprocal of the current Unit object, the same as 1/x: 50000 'scf/stb' are 0.00002 'stb/scf'."""
+        return 1 / self
+
     def __add__(self, other):
         """Return the sum of the current Unit object and another value, handling unit conversions as necessary."""
         if _is_simpandas(other):
@@ -356,8 +360,12 @@ class Unit(object, metaclass=UnytType):
             for each in other:
                 result += [self ** each]
             return tuple(result)
+        elif isinstance(other, _number) and other == -1:
+            return self.reciprocal()
         elif self.kind is Percentage:
             return self.kind((self.value ** other) * 100, self.unit)
+        elif self.kind is Dimensionless and isinstance(other, _numeric):
+            return self.kind(self.value ** other, self.unit)
         elif isinstance(other, _numeric):
             pow_units = _unit_base_power(self.unit)[1] * other
             if ('/' in self.unit or '*' in self.unit) and other not in (0, 1):

@@ -35,7 +35,7 @@ def test__get_conversion():
                                                                            UnNe.get_node('m')])
     assert _get_conversion(0.33, 'fraction', 'ft/ft') == (0.33, [])
     assert _get_conversion(0.33, 'ft3/ft3', 'fraction') == (0.33, [])
-    assert _get_conversion(10, 'scf/stb', 'stb/scf') == (1/10, ['1/'])
+    assert _converter(10, 'scf/stb', 'stb/scf')[0] == pytest.approx(0.31722312)  # direct, not the reciprocal
     assert _get_conversion(1, 'm', 'cm') == (100, [UnNe.get_node('m'), UnNe.get_node('cm')])
     assert _get_conversion(1, 'meter', 'inch') == (39.37007874015748,
                                                    [UnNe.get_node('meter'),
@@ -70,8 +70,8 @@ def test__apply_conversion():
     conv, conv_path = _get_conversion(0.25, 'dimensionless', 'fraction')
     assert _apply_conversion(0.25, conv_path) == conv
 
-    conv, conv_path = _get_conversion(10, 'scf/stb', 'stb/scf')
-    assert _apply_conversion(10, conv_path) == conv
+    conv, conv_path = _converter(10, 'scf/stb', 'stb/scf')
+    assert _apply_conversion(10, conv_path) == pytest.approx(conv)
 
     conv, conv_path = _get_conversion(0.01, 'F/ft', 'C/m')
     assert _apply_conversion(0.01, conv_path) == conv

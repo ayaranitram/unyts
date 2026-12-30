@@ -11,10 +11,12 @@ All notable changes to the unyts project are documented in this file.
 - Names written in the wrong case that match units with different values, like `MPA`, raise `NoConversionFoundError` instead of using one of them at random.
 - `convert` returns Series and DataFrames with their index and column names, instead of arrays.
 - The power of a compound unit applies to all its parts: `m/day` squared is `m2/day2`. The inverse of `m/s` is `s/m`.
+- Conversions of ratios are always direct, the same quantity in other units, when both sides are the same kind of unit: 3 `kg/lb` is 14.58 `lb/kg` and 10 `scf/stb` is 0.317 `stb/scf`. They were 0.333 and 0.1, the reciprocal, only if the names were exactly swapped. **Scripts that convert between swapped ratios must now ask for the reciprocal**, see `reciprocal` below; a warning is shown the first time that each pair of swapped ratios is converted. `m/s` to `s/m` still gives the reciprocal, because there is no direct conversion.
 - The cache files are rebuilt when the version of unyts changes, and the search memory saved by other version is not loaded automatically.
 
 ### Added
 - `rcc` (reservoir cubic centimeter), linked to the other reservoir volumes.
+- `reciprocal()` method for the units, the same as `1/x` and `x**-1`, and `reciprocal=True` argument for `convert`: `convert(50000, 'scf/stb', 'stb/MMscf', reciprocal=True)` is 20. It works also when both ratios have the same name, like `sm3/sm3`.
 - `use_density` argument for `convertible`.
 - Density is also applied to rates and ratios, like `m3/day` to `kg/day`.
 
@@ -35,12 +37,14 @@ All notable changes to the unyts project are documented in this file.
 - Comparing a unit with a SimSeries or SimDataFrame ignored their units.
 - Operations of a percentage with a SimSeries or SimDataFrame, and `//`, `%` and `@` of any unit with them, returned a unit that contained the series. Now SimPandas does the operation and returns its own object. The power raises `NotImplementedError`.
 - Checking if a mass rate and a volume rate are convertible without density never finished.
-- Arithmetic of a ratio with its reciprocal: `4 m/s * 2 s/m` is 8, it was `2 m2/s2`. `convertible(..., use_density=False)` is `False` for them; `convert` still gives the reciprocal.
+- Arithmetic of a ratio with its reciprocal: `4 m/s * 2 s/m` is 8, it was `2 m2/s2`. `convertible(..., use_density=False)` is `False` for them.
 - `units(4, 'm/s').to('s/m')` raised `WrongUnitsError`.
 - The same units written in other way, like `1/day` and `day-1`, can be converted, added and compared.
 - Products and divisions of compound units with powers: `ft3/day` by `ft/day` is `ft2`, it was `ft/day2`, and some values were converted with the wrong factor. Parts that need a factor keep their names, like `hour/s2`.
 - Force by area units to `psi` lost the atmospheric pressure: `lbf/in2` to `psi` is 1, it was -13.7. They are also converted to `kPa`, `atm` and `barg`.
 - The inverse of units with fractional or negative powers, like `m0.5` and `g*lb-1`.
+- Powers of a dimensionless value are dimensionless, the unit was `dimensionless2`. `x**-1` works for arrays of integers.
+- Ratios with temperature in both sides, like `C/F` to `F/C`, used the offset of the scale.
 - `convertible('fraction', 'm', use_density=False)` is `False`, `convert` can still assign units to a dimensionless number.
 
 ## [1.0.5] - 2026-10-17

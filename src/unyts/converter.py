@@ -111,9 +111,9 @@ from .helpers.unit_string_tools import split_unit as _split_unit, reduce_parenth
     split_power as _split_power, join_power as _join_power
 from .helpers.logger import logger
 from .helpers.timer import timeit
-from .units.def_conversions import equality, percentage__to__fraction, fraction__to__percentage, inverse
+from .units.def_conversions import equality, percentage__to__fraction, fraction__to__percentage
 from itertools import product as _combinations
-from math import isclose
+from math import isclose, log10
 from typing import Union
 from sys import getrecursionlimit
 
@@ -534,6 +534,9 @@ def _get_conversion(value, from_unit, to_unit, recursion=None, use_cache:bool=No
                 raise NoConversionFoundError(f"from '{d1}' to '{d2}'")
             else:
                 return None, None
+        den0, _ = _get_conversion(0, d1, d2, recursion=recursion, use_cache=use_cache)
+        if den0 is not None and den0 is not Empty:
+            den = den - den0  # slope of affine conversion, like in 'C/F' to 'F/C'
         den_path = [1] + den_path
         if value is None:
             return _multiply_by_fraction, ['*', num, '/'] + den_path
@@ -549,15 +552,6 @@ def _get_conversion(value, from_unit, to_unit, recursion=None, use_cache:bool=No
     if to_unit.lower() in dictionary['Dimensionless'] and '/' in from_unit and len(from_unit.split('/')) == 2 and \
             from_unit.lower().split('/')[0].strip(' ()') == from_unit.lower().split('/')[1].strip(' ()'):
         return (equality, []) if value is None else (value, [])
-
-    # if inverted ratios
-    if ('/' in from_unit and len(from_unit.split('/')) == 2) and ('/' in to_unit and len(to_unit.split('/')) == 2) and (
-            from_unit.split('/')[0].strip() == to_unit.split('/')[1].strip()) and (
-            from_unit.split('/')[1].strip() == to_unit.split('/')[0].strip()):
-        if value is None:
-            return inverse, ['1/']
-        else:
-            return 1 / value, ['1/']
 
     # check if path is already defined in network
     conversion_path = _search_network(from_unit, to_unit)
@@ -1039,6 +1033,68 @@ def _warn_ambiguous_ton(unit: str) -> None:
                            "'long ton' or 'LT', 'short ton' or 'USton' (907.18 kg), 'metric ton' or 't' (1000 kg).")
 
 
+_checked_ratios = set()  # to check only once each pair of units, and show the warning only once
+
+
+def _split_ratio(unit: str):
+    """Return the numerator and the denominator of a ratio of two units, or None for any other unit."""
+    parts = [part.strip(' ()') for part in unit.split('/')]
+    return parts if len(parts) == 2 and all(parts) and '*' not in unit else None
+
+
+def _is_swapped(from_unit: str, to_unit: str) -> bool:
+    """Return True if one unit is the other one with the numerator and the denominator exchanged."""
+    ratio1, ratio2 = _split_ratio(from_unit), _split_ratio(to_unit)
+    return ratio1 is not None and ratio2 is not None and ratio1[0] != ratio1[1] and ratio1 == ratio2[::-1]
+
+
+def _warn_swapped_ratio(from_unit: str, to_unit: str) -> None:
+    """
+    Warn that the conversion is direct if the units of a ratio changed sides, like in 'scf/stb' to 'stb/Mscf',
+    because the reciprocal of the value could be the expected result. The prefixes of the units are ignored.
+    There is no warning for ratios like 'm/s' to 's/m', the reciprocal is the only possible conversion for them.
+    """
+    if '/' not in from_unit or '/' not in to_unit or (from_unit, to_unit) in _checked_ratios:
+        return
+    _checked_ratios.add((from_unit, to_unit))
+    ratio1, ratio2 = _split_ratio(from_unit), _split_ratio(to_unit)
+    if ratio1 is None or ratio2 is None:
+        return
+
+    def _factor(unit1, unit2):
+        """Return the factor between both units, or None if they have different dimension."""
+        if unit1 == unit2:
+            return 1
+        one, _ = _get_conversion(1, unit1, unit2)
+        zero, _ = _get_conversion(0, unit1, unit2)
+        return None if one in (None, Empty) or zero in (None, Empty) else one - zero
+
+    def _only_prefix(unit1, unit2):
+        """Return True if the units are the same one with other prefix: the factor is a power of 10."""
+        factor = _factor(unit1, unit2)
+        if factor is None or factor <= 0:
+            return False
+        return abs(log10(factor) - round(log10(factor))) < 1e-9
+
+    (num1, den1), (num2, den2) = ratio1, ratio2
+    if not _is_swapped(from_unit, to_unit):
+        if not (_only_prefix(num1, den2) and _only_prefix(den1, num2)) or _only_prefix(num1, num2):
+            return
+    if _factor(num1, den1) is None:
+        return
+    logger.warning(f"'{from_unit}' is converted directly to '{to_unit}', the same quantity in other units. "
+                   f"To get the inverse quantity use the reciprocal: convert(value, '{from_unit}', '{to_unit}', "
+                   "reciprocal=True) or the reciprocal() method of the units.")
+
+
+def _invert(value):
+    """Return 1/value, that is infinite for zero as NumPy does for arrays."""
+    try:
+        return 1 / value
+    except ZeroDivisionError:
+        return float('inf')
+
+
 @timeit
 def _clean_input(value: numeric, from_unit: str, to_unit: str_Empty) -> (numeric, str, str):
     """
@@ -1325,7 +1381,9 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
     use_density: bool
         Set to False to check only units of the same dimension, without using the density to
         convert between volume and mass, the reciprocal to convert between ratios like 'm/s' and
-        's/m', or assigning units to a dimensionless number.
+        's/m', or assigning units to a dimensionless number. It is also False for a ratio and the
+        same ratio swapped, like 'scf/stb' and 'stb/scf', because one is used as the reciprocal
+        of the other in arithmetic.
 
     Returns
     -------
@@ -1378,6 +1436,10 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
         units_network.previous = []
         conv, _ = _converter(1, from_unit, to_unit, use_cache=use_cache)
         if conv is not None and conv is not Empty:
+            if not use_density and _is_swapped(from_unit, to_unit):
+                # `convert` can do it, but the arithmetic must not mix a ratio with its reciprocal:
+                # the product of 'scf/stb' and 'stb/scf' is dimensionless and their sum has no meaning
+                return False
             if not use_density and '/' in from_unit and '/' in to_unit:
                 # the reciprocal of a ratio has other dimension: twice the value gives half of the result
                 units_network.previous = []
@@ -1400,9 +1462,12 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
 
 @timeit
 def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
-            print_conversion_path: bool = None, use_cache:bool=None):
+            print_conversion_path: bool = None, use_cache:bool=None, reciprocal:bool=False):
     """
     Converts the received value (integer, float, array, Series, Frame, ...) from the units 'from_unit' to the units 'to_units'.
+
+    The result is the same quantity in other units: 3 'kg/lb' are 14.58 'lb/kg'. The reciprocal is returned only if
+    it is requested with `reciprocal=True`, or if there is no other possible conversion, like for 'm/s' to 's/m'.
 
     Parameters
     ----------
@@ -1416,6 +1481,8 @@ def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
         Set to True to show the path used for Conversion. The default is False.
     use_cache: bool
         Set to False to ignore cached searches, and repeat the search.
+    reciprocal: bool
+        Set to True to convert the reciprocal of the value: 50000 'scf/stb' are 20 'stb/MMscf'.
 
     Returns
     -------
@@ -1431,6 +1498,21 @@ def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
     # cleaning inputs
     value, from_unit, to_unit = _clean_input(value, from_unit, to_unit)
     print_conversion_path = _clean_print_conversion_path(print_conversion_path)
+
+    if reciprocal:
+        from .operations import unit_inverse
+        scale = 100 if from_unit.lower() in dictionary['Percentage'] else 1
+        inverse_unit = 'dimensionless' if scale == 100 else from_unit if from_unit == 'None' else unit_inverse(from_unit)
+        conv = convert(None if value is None else _invert(value / scale), inverse_unit, to_unit,
+                       print_conversion_path=print_conversion_path, use_cache=use_cache)
+        if value is not None or conv is None or conv is Empty:
+            return conv
+
+        def reciprocal_conversion(x):
+            """Convert the reciprocal of x."""
+            return conv(_invert(x / scale))
+        return reciprocal_conversion
+
     # reset previous memory for this variable
     units_network.previous = []
 
@@ -1457,6 +1539,8 @@ def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
             raise SearchTimeoutError(msg)
         else:
             return Empty
+
+    _warn_swapped_ratio(from_unit, to_unit)
 
     if conv is value and hasattr(conv, 'copy'):
         # nothing to convert, return a copy because changing the result must not change the input
@@ -1504,6 +1588,8 @@ def convert_for_SimPandas(value: numeric, from_unit: str, to_unit: str,
         conv, conv_path = _density_conversion(value, from_unit, to_unit, use_cache=use_cache)
         if conv is None:
             conv, conv_path = _converter(value, from_unit, to_unit, use_cache=use_cache)
+    if conv is not None and conv is not Empty:
+        _warn_swapped_ratio(from_unit, to_unit)
     if print_conversion_path and conv is not None and conv is not Empty:
         logger.info(f"converting from '{from_unit}' to '{to_unit}':\n {print_path(conv_path)}")
     elif print_conversion_path and conv is None:
