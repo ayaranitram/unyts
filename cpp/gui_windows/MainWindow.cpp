@@ -33,6 +33,7 @@
 // unyts C++ core
 #include "unyts/converter.hpp"
 #include "unyts/database.hpp"
+#include "unyts/graph.hpp"
 #include "unyts/aliases.hpp"
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -401,6 +402,7 @@ void MainWindow::onSetFvf()
         fvf_, 0.0001, 1e9, 6, &ok);
     if (ok) {
         fvf_ = val;
+        unyts::global_graph().fvf = val;   // used by unyts::convert
         setStatus(QString("FVF set to %1").arg(val));
     }
 }

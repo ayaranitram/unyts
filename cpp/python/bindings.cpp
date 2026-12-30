@@ -77,7 +77,8 @@ to_unit : str
               return f ? py::cast(*f) : py::none();
           },
           py::arg("from_unit"), py::arg("to_unit"),
-          "Return the numeric factor to convert 1 <from_unit> → <to_unit>, or None.");
+          "Return the factor such that result = value * factor, or None if not convertible "
+          "or if the conversion has an offset, like degC to K.");
 
     m.def("convertible_to",
           &convertible_to,
@@ -172,6 +173,7 @@ Returns an empty list when the expression cannot be parsed.
         .def("memory_size", &UDigraph::memory_size)
         .def("clean_memory",&UDigraph::clean_memory)
         .def_readwrite("fvf", &UDigraph::fvf)
+        .def_readwrite("density", &UDigraph::density)
         .def_readwrite("recursion_limit", &UDigraph::recursion_limit)
         .def("__repr__",    &UDigraph::str);
 

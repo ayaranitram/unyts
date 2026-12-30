@@ -10,9 +10,10 @@ final class AppState: ObservableObject {
     let service = UnytsService()
 
     // ── Conversion fields ─────────────────────────────────────────────────────
-    @Published var fromUnit:     String = ""
-    @Published var fromValue:    String = ""
-    @Published var toUnit:       String = ""
+    // The result is cleared if the input changes, because it does not belong to the new input.
+    @Published var fromUnit:     String = "" { didSet { if fromUnit  != oldValue { toValue = "" } } }
+    @Published var fromValue:    String = "" { didSet { if fromValue != oldValue { toValue = "" } } }
+    @Published var toUnit:       String = "" { didSet { if toUnit    != oldValue { toValue = "" } } }
     @Published var toValue:      String = ""
     @Published var errorMessage: String = ""
 
@@ -25,7 +26,7 @@ final class AppState: ObservableObject {
 
     var fvf: Double {
         get { storedFvf }
-        set { storedFvf = newValue; service.fvf = newValue }
+        set { storedFvf = newValue; service.fvf = newValue; toValue = "" }
     }
 
     var timeoutMs: Int {
@@ -42,7 +43,7 @@ final class AppState: ObservableObject {
     // ── Actions ───────────────────────────────────────────────────────────────
 
     func convert() {
-        guard let value = Double(fromValue) else {
+        guard let value = parseNumber(fromValue) else {
             errorMessage = "Invalid number"
             return
         }
@@ -63,8 +64,15 @@ final class AppState: ObservableObject {
     }
 
     func swapUnits() {
-        swap(&fromUnit,  &toUnit)
-        swap(&fromValue, &toValue)
+        let (unit, value, result) = (fromUnit, fromValue, toValue)
+        fromUnit = toUnit
+        toUnit   = unit
+        // The result becomes the value to convert, if there is one. It is set at the
+        // end because the changes of the input clear it.
+        if !result.isEmpty {
+            fromValue = result
+            toValue   = value
+        }
     }
 
     func clearHistory() { history.removeAll() }

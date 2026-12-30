@@ -12,9 +12,8 @@
 //   token := name ('^' integer)?
 //   name  := any non-operator, non-whitespace characters
 //
-// After the first '/' operator all subsequent tokens are in the denominator,
-// whether joined by '*' or '/'.  This matches the conventional oil-field
-// notation where "sm3/d" and "stb/day/psi" are parsed left-to-right.
+// Every '/' applies only to the next token, as in Python and in the Python
+// engine: "stb/day/psi" is stb per day and per psi, and "kg/m*h" is (kg/m)*h.
 
 #include "unyts/parser.hpp"
 #include "unyts/aliases.hpp"
@@ -55,7 +54,7 @@ std::vector<UnitToken> parse_unit(const std::string& unit_str) {
     if (unit_str.empty()) return {};
 
     std::vector<UnitToken> result;
-    bool in_denom = false;   // true after the first '/' is seen
+    bool in_denom = false;   // true if the operator before the token is '/'
     size_t i = 0;
     const size_t n = unit_str.size();
 
@@ -64,12 +63,12 @@ std::vector<UnitToken> parse_unit(const std::string& unit_str) {
         size_t j = i;
         while (j < n && unit_str[j] != '*' && unit_str[j] != '/') ++j;
 
-        // Build the segment, stripping whitespace
-        std::string seg;
-        for (size_t k = i; k < j; ++k) {
-            if (!std::isspace(static_cast<unsigned char>(unit_str[k])))
-                seg += unit_str[k];
-        }
+        // Build the segment without the whitespace around it; names like
+        // "fl oz" keep the space inside
+        size_t first = i, last = j;
+        while (first < last && std::isspace(static_cast<unsigned char>(unit_str[first]))) ++first;
+        while (last > first && std::isspace(static_cast<unsigned char>(unit_str[last - 1]))) --last;
+        const std::string seg = unit_str.substr(first, last - first);
 
         if (!seg.empty()) {
             // Split on '^'
@@ -95,10 +94,7 @@ std::vector<UnitToken> parse_unit(const std::string& unit_str) {
         }
 
         // Advance past the operator
-        if (j < n) {
-            if (unit_str[j] == '/') in_denom = true;
-            // '*' keeps the current numerator/denominator mode
-        }
+        if (j < n) in_denom = unit_str[j] == '/';
         i = j + 1;
     }
 

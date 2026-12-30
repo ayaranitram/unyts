@@ -60,6 +60,8 @@ def _cpp_convert(value, from_unit: str, to_unit: str):
         raise ImportError("C++ engine is not available; install a compatible unyts_cpp_native extension.")
     native.set_timeout(unyts_parameters_.timeout_ * 1000)
     native.global_graph().fvf = unyts_parameters_.fvf_
+    if unyts_parameters_.density_ is not None:
+        native.global_graph().density = unyts_parameters_.density_
     return native.convert(value, from_unit, to_unit)
 
 def _get_alias_conflicts():

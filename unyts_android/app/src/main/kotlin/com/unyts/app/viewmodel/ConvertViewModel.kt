@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.unyts.app.jni.UnytsService
 import com.unyts.app.model.ConversionRecord
+import com.unyts.app.model.formatResult
+import com.unyts.app.model.parseNumber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +26,19 @@ data class ConvertUiState(
     val fvf:          Double  = 1.0,
     val timeoutMs:    Int     = 5000,
     val history:      List<ConversionRecord> = emptyList(),
-)
+) {
+    /** True if the units and the value to convert are the same in both states. */
+    fun hasSameInput(other: ConvertUiState) =
+        fromUnit == other.fromUnit && toUnit == other.toUnit && fromValue == other.fromValue && fvf == other.fvf
+
+    /** Exchange the units. The result becomes the value to convert, if there is one. */
+    fun swapped() = copy(
+        fromUnit  = toUnit,
+        toUnit    = fromUnit,
+        fromValue = toValue.ifEmpty { fromValue },
+        toValue   = if (toValue.isEmpty()) "" else fromValue,
+    )
+}
 
 class ConvertViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -57,16 +71,17 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ── Input handlers ────────────────────────────────────────────────────────
+    // The result is cleared because it does not belong to the new input.
 
-    fun onFromUnitChange(v: String)  = _uiState.update { it.copy(fromUnit  = v, errorMessage = "") }
-    fun onToUnitChange(v: String)    = _uiState.update { it.copy(toUnit    = v, errorMessage = "") }
-    fun onFromValueChange(v: String) = _uiState.update { it.copy(fromValue = v, errorMessage = "") }
+    fun onFromUnitChange(v: String)  = _uiState.update { it.copy(fromUnit  = v, toValue = "", errorMessage = "") }
+    fun onToUnitChange(v: String)    = _uiState.update { it.copy(toUnit    = v, toValue = "", errorMessage = "") }
+    fun onFromValueChange(v: String) = _uiState.update { it.copy(fromValue = v, toValue = "", errorMessage = "") }
 
     // ── Conversion ────────────────────────────────────────────────────────────
 
     fun onConvert() {
         val state = _uiState.value
-        val value = state.fromValue.toDoubleOrNull()
+        val value = parseNumber(state.fromValue)
         if (value == null) {
             _uiState.update { it.copy(errorMessage = "Invalid number") }
             return
@@ -82,11 +97,18 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     _uiState.update {
                         val newHistory = (listOf(record) + it.history).take(50)
-                        it.copy(toValue = formatResult(result), errorMessage = "", history = newHistory)
+                        if (it.hasSameInput(state))
+                            it.copy(toValue = formatResult(result), errorMessage = "", history = newHistory)
+                        else  // the input changed while converting
+                            it.copy(history = newHistory)
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(toValue = "", errorMessage = err.message ?: "Conversion failed") }
+                    _uiState.update {
+                        if (it.hasSameInput(state))
+                            it.copy(toValue = "", errorMessage = err.message ?: "Conversion failed")
+                        else it
+                    }
                 }
         }
     }
@@ -94,7 +116,7 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
     /** Reverse conversion: uses the current result value as the new input. */
     fun onReverseConvert() {
         val state = _uiState.value
-        val value = state.toValue.toDoubleOrNull() ?: return
+        val value = parseNumber(state.toValue) ?: return
         viewModelScope.launch {
             service.convert(value, state.toUnit, state.fromUnit)
                 .onSuccess { result ->
@@ -107,19 +129,14 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onSwapUnits() {
-        _uiState.update {
-            it.copy(
-                fromUnit  = it.toUnit,   toUnit  = it.fromUnit,
-                fromValue = it.toValue,  toValue = it.fromValue,
-            )
-        }
+        _uiState.update { it.swapped() }
     }
 
     // ── Settings ──────────────────────────────────────────────────────────────
 
     fun onUpdateFvf(fvf: Double) {
         viewModelScope.launch { service.persistFvf(fvf) }
-        _uiState.update { it.copy(fvf = fvf) }
+        _uiState.update { it.copy(fvf = fvf, toValue = "") }
     }
 
     fun onUpdateTimeoutMs(ms: Int) {
@@ -129,12 +146,5 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onClearHistory() {
         _uiState.update { it.copy(history = emptyList()) }
-    }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private fun formatResult(value: Double): String {
-        if (value % 1.0 == 0.0 && kotlin.math.abs(value) < 1e15) return value.toLong().toString()
-        return "%.8g".format(value).trimEnd('0').trimEnd('.')
     }
 }

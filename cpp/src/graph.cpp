@@ -19,6 +19,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#if !defined(_WIN32)
+#include <unistd.h>   // getpid
+#endif
+
 namespace unyts {
 
 // ─── Conversion::get_convert ─────────────────────────────────────────────────
@@ -388,6 +392,15 @@ std::optional<Path> lean_BFS(const UDigraph& g,
 
 namespace {
 
+/// Return the id of the process, or 0 on Windows because there is no fork.
+long current_process() {
+#if defined(_WIN32)
+    return 0;
+#else
+    return static_cast<long>(getpid());
+#endif
+}
+
 // A single-worker FIFO job queue: a persistent thread that pops and runs
 // std::function<void()> tasks, blocking when idle.
 class JobQueue {
@@ -398,6 +411,9 @@ public:
         // there is no shutdown path -- the thread is simply detached.
         std::thread(&JobQueue::run, this).detach();
     }
+
+    /// Return false in a forked process: it gets a copy of the queue, but not the thread.
+    bool has_thread() const { return process_ == current_process(); }
 
     void push(std::function<void()> job) {
         {
@@ -421,13 +437,29 @@ private:
         }
     }
 
+    const long                          process_ = current_process();
     std::mutex                          mutex_;
     std::condition_variable             cv_;
     std::deque<std::function<void()>>   queue_;
 };
 
-JobQueue& bfs_worker()  { static JobQueue* q = new JobQueue(); return *q; }
-JobQueue& lean_worker() { static JobQueue* q = new JobQueue(); return *q; }
+/// Return the queue of the slot, creating it the first time that it is used by the process.
+/// The queue inherited from a parent process is abandoned, its mutex could be locked.
+JobQueue& worker(std::atomic<JobQueue*>& slot) {
+    JobQueue* queue = slot.load();
+    while (queue == nullptr || !queue->has_thread()) {
+        auto* created = new JobQueue();
+        if (slot.compare_exchange_strong(queue, created)) return *created;
+        // other thread created it first, the new one stays idle
+    }
+    return *queue;
+}
+
+std::atomic<JobQueue*> bfs_slot{nullptr};
+std::atomic<JobQueue*> lean_slot{nullptr};
+
+JobQueue& bfs_worker()  { return worker(bfs_slot); }
+JobQueue& lean_worker() { return worker(lean_slot); }
 
 // Shared result slot for one hybrid_BFS race: each worker fills in its slot
 // and notifies; the waiter wakes immediately instead of polling on a timer

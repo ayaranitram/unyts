@@ -100,7 +100,9 @@ UNYTS_API int unyts_convertible(UnytsContext* ctx,
 
 /**
  * Return the scalar factor such that: `result = value * factor`.
- * Equivalent to unyts_convert(ctx, 1.0, from, to, &factor).
+ * Returns UNYTS_ERR_NO_PATH if the units are not convertible, or if there is no
+ * such factor because the conversion has an offset, like degC to K: use
+ * unyts_convert for them.
  */
 UNYTS_API int unyts_conversion_factor(UnytsContext* ctx,
                                        const char*   from_unit,

@@ -116,6 +116,15 @@ final class UnytsWrapperTests: XCTestCase {
         wrapper.fvf = original
     }
 
+    func testFvfIsUsedInConversions() throws {
+        let original = wrapper.fvf
+        defer { wrapper.fvf = original }
+        wrapper.fvf = 2.0
+        var result = 0.0
+        XCTAssertNoThrow(try wrapper.convertValue(1.0, fromUnit: "rm3", toUnit: "sm3", outValue: &result))
+        XCTAssertEqual(result, 0.5, accuracy: 1e-9)
+    }
+
     // ── Timeout roundtrip ─────────────────────────────────────────────────────
 
     func testTimeoutRoundtrip() {

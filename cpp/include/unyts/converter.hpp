@@ -38,8 +38,9 @@ std::optional<ConversionResult> convert(double value,
 /// Return true when a conversion path between the two units exists.
 bool convertible(const std::string& from_unit, const std::string& to_unit);
 
-/// Return the numeric conversion factor (convert 1 from_unit → to_unit).
-/// Returns nullopt when not convertible.
+/// Return the factor such that `result = value * factor`.
+/// Returns nullopt when not convertible, or when there is no such factor
+/// because the conversion has an offset or a formula, like degC to K.
 std::optional<double> conversion_factor(const std::string& from_unit,
                                         const std::string& to_unit);
 

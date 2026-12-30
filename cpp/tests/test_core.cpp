@@ -27,6 +27,11 @@
 #include <string>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Minimal test harness
 // ─────────────────────────────────────────────────────────────────────────────
@@ -438,6 +443,89 @@ static void test_conversion_factor() {
 
     auto h = unyts::conversion_factor("meter", "kg");
     CHECK(!h.has_value());
+
+    // there is no factor for units with an offset or a formula
+    CHECK(!unyts::conversion_factor("degC", "K").has_value());
+    CHECK(!unyts::conversion_factor("psig", "psia").has_value());
+    CHECK(!unyts::conversion_factor("API", "g/cm3").has_value());
+    CHECK(unyts::conversion_factor("degC/m", "K/ft").has_value());
+}
+
+// ── Order of the operators ────────────────────────────────────────────────────
+static void test_operators() {
+    SECTION("Every '/' applies only to the next token");
+
+    CHECK_CONV(1.0, "kg/m*h",   "kg/m*s",   3600.0, 1e-9);
+    CHECK_CONV(1.0, "m/s*km",   "m/s*m",    1000.0, 1e-9);
+    CHECK_CONV(1.0, "kg/m/s*h", "kg/m/s*s", 3600.0, 1e-9);
+    CHECK_CONV(1.0, "kg/m/h",   "kg/m/s",   1.0/3600.0, 1e-9);
+    CHECK_CONV(3.0, "kg/lb",    "lb/kg",    14.58108271, 1e-6);  // direct, not the reciprocal
+}
+
+// ── Force ─────────────────────────────────────────────────────────────────────
+static void test_force() {
+    SECTION("Force, and all the listed units");
+
+    CHECK_CONV(1.0, "lbf",     "N",   4.4482216152605, 1e-9);
+    CHECK_CONV(1.0, "N",       "pound force", 0.2248089431, 1e-9);
+    CHECK_CONV(1.0, "lbf",     "kgf", 0.45359237, 1e-9);
+    CHECK_CONV(1.0, "lbf/ft",  "N/m", 14.5939029372, 1e-9);
+
+    for (const auto& category : unyts::unit_categories())
+        for (const auto& unit : category.units) {
+            const std::string& first = category.units.front();
+            const bool ok = unyts::convertible(first, unit) && unyts::convertible(unit, first);
+            if (!ok) CHECK_MSG(false, category.name + ": " + first + " <-> " + unit);
+        }
+}
+
+// ── Volume to weight, and the two ounces ──────────────────────────────────────
+static void test_density_conversion() {
+    SECTION("Volume to weight using the density, fluid and weight ounces");
+
+    CHECK_CONV(1.0, "m3",      "kg",     997.0,          1e-9);
+    CHECK_CONV(997.0, "kg",    "m3",     1.0,            1e-9);
+    CHECK_CONV(1.0, "m3/day",  "kg/day", 997.0,          1e-9);
+    CHECK_CONV(1.0, "stb/day", "lb/day", 349.45550751764, 1e-6);
+    CHECK_CONV(1.0, "kg/m2",   "m3/m2",  1.0/997.0,      1e-9);
+    CHECK_CONV(1.0, "fl oz",   "g",      29.4848,        1e-5);
+
+    CHECK_CONV(1.0, "oz",      "g",      28.349523125, 1e-9);
+    CHECK_CONV(1.0, "oz",      "ml",     29.57353,     1e-6);
+    CHECK_CONV(1.0, "gal",     "ounce",  128.0,        1e-9);
+    CHECK_CONV(1.0, "oz/day",  "ml/day", 29.57353,     1e-6);
+    CHECK_CONV(1.0, "oz/day",  "g/day",  28.349523125, 1e-9);
+    CHECK_CONV(1.0, "oz",      "fl oz",  1.0,          1e-9);
+    CHECK_CONV(1.0, "fl oz / day", "ml/day", 29.57353, 1e-6);
+
+    unyts::global_graph().density = 0.8;
+    CHECK_CONV(1.0, "m3/day",  "kg/day", 800.0,        1e-9);
+    unyts::global_graph().density = 0.997;
+
+    CHECK_NO_PATH("kg/m3", "m3/kg");
+    CHECK_NO_PATH("m3/m3", "kg/kg");
+    CHECK_NO_PATH("m3",    "N");
+}
+
+// ── Forked process ────────────────────────────────────────────────────────────
+static void test_fork() {
+#if !defined(_WIN32)
+    SECTION("Conversion in a forked process");
+
+    CHECK_CONV(1.0, "mile", "km", 1.609344, 1e-9);   // the threads are running
+    const auto start = std::chrono::steady_clock::now();
+    const pid_t child = fork();
+    if (child == 0) {
+        unyts::set_search_timeout_ms(3000);
+        const auto result = unyts::convert(1.0, "yard", "league");
+        _exit(result.has_value() ? 0 : 1);
+    }
+    int status = -1;
+    CHECK(waitpid(child, &status, 0) == child);
+    CHECK_MSG(WIFEXITED(status) && WEXITSTATUS(status) == 0, "converted by the child process");
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    CHECK_CONV(1.0, "yard", "ft", 3.0, 1e-9);        // the parent still works
+#endif
 }
 
 // ── Timeout configuration ─────────────────────────────────────────────────────
@@ -477,6 +565,20 @@ static void test_capi_integration() {
 
     unyts_set_fvf(ctx, 1.1);
     CHECK(unyts_get_fvf(ctx) == 1.1);
+
+    // the FVF of each context is used in its own calls
+    UnytsContext* other = unyts_create();
+    unyts_set_fvf(ctx, 2.0);
+    CHECK(unyts_convert(ctx, 1.0, "rm3", "sm3", &v) == UNYTS_OK);
+    CHECK_NEAR(v, 0.5, 1e-9);
+    CHECK(unyts_convert(ctx, 1.0, "rb/day", "stb/day", &v) == UNYTS_OK);
+    CHECK_NEAR(v, 0.5, 1e-9);
+    CHECK(unyts_conversion_factor(ctx, "sm3", "rm3", &f) == UNYTS_OK);
+    CHECK_NEAR(f, 2.0, 1e-9);
+    CHECK(unyts_convert(other, 1.0, "rm3", "sm3", &v) == UNYTS_OK);
+    CHECK_NEAR(v, 1.0, 1e-9);
+    unyts_destroy(other);
+    CHECK(unyts_conversion_factor(ctx, "degC", "K", &f) == UNYTS_ERR_NO_PATH);
 
     unyts_destroy(ctx);
     unyts_destroy(nullptr); // must not crash
@@ -563,8 +665,12 @@ int main()
     test_area();
     test_no_path();
     test_conversion_factor();
+    test_operators();
+    test_force();
+    test_density_conversion();
     test_timeout();
     test_capi_integration();
+    test_fork();
     bench_conversions(1000);
 
     std::cout << "\n" << std::string(50, '=') << "\n";

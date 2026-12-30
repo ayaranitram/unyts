@@ -12,13 +12,16 @@ All notable changes to the unyts project are documented in this file.
 - `convert` returns Series and DataFrames with their index and column names, instead of arrays.
 - The power of a compound unit applies to all its parts: `m/day` squared is `m2/day2`. The inverse of `m/s` is `s/m`.
 - Conversions of ratios are always direct, the same quantity in other units, when both sides are the same kind of unit: 3 `kg/lb` is 14.58 `lb/kg` and 10 `scf/stb` is 0.317 `stb/scf`. They were 0.333 and 0.1, the reciprocal, only if the names were exactly swapped. **Scripts that convert between swapped ratios must now ask for the reciprocal**, see `reciprocal` below; a warning is shown the first time that each pair of swapped ratios is converted. `m/s` to `s/m` still gives the reciprocal, because there is no direct conversion.
+- C++ engine: `/` applies only to the next unit, as in Python: `kg/m*h` is `(kg/m)*h`. The units after it were all in the denominator.
+- C++ engine: `conversion_factor` returns no factor for units with an offset, like `degC` to `K`. It returned the value of 1 converted, 274.15, that is not a factor. The C API returns `UNYTS_ERR_NO_PATH`.
 - The cache files are rebuilt when the version of unyts changes, and the search memory saved by other version is not loaded automatically.
 
 ### Added
 - `rcc` (reservoir cubic centimeter), linked to the other reservoir volumes.
 - `reciprocal()` method for the units, the same as `1/x` and `x**-1`, and `reciprocal=True` argument for `convert`: `convert(50000, 'scf/stb', 'stb/MMscf', reciprocal=True)` is 20. It works also when both ratios have the same name, like `sm3/sm3`.
 - `use_density` argument for `convertible`.
-- Density is also applied to rates and ratios, like `m3/day` to `kg/day`.
+- Density is also applied to rates and ratios, like `m3/day` to `kg/day`, also in the C++ engine.
+- The tests in GitHub compare the results of the C++ engine with Python.
 
 ### Fixed
 - Units with negative powers are converted to ratios, like `day-1` to `1/hour`.
@@ -43,6 +46,13 @@ All notable changes to the unyts project are documented in this file.
 - Products and divisions of compound units with powers: `ft3/day` by `ft/day` is `ft2`, it was `ft/day2`, and some values were converted with the wrong factor. Parts that need a factor keep their names, like `hour/s2`.
 - Force by area units to `psi` lost the atmospheric pressure: `lbf/in2` to `psi` is 1, it was -13.7. They are also converted to `kPa`, `atm` and `barg`.
 - The inverse of units with fractional or negative powers, like `m0.5` and `g*lb-1`.
+- C++ engine: volumes converted to weights through the ounce ignored the density, `m3` to `kg` was 958.6 instead of 997.
+- C++ engine: `lbf` was not linked to the other units of force, and names with spaces failed in ratios, like `fl oz/day`.
+- C++ engine: a process created with `fork` on Linux and macOS could not find any conversion.
+- Android, iOS and Windows apps: the FVF set by the user was ignored.
+- Android and iOS apps: the previous result stayed on screen after changing the value or the units, and the decimal comma was not accepted in the regions that use it.
+- Android app: results lost the zeros of the exponent, `1e-10` was shown as `1e-1`.
+- iOS app: the keyboard had no minus sign to write negative values.
 - Powers of a dimensionless value are dimensionless, the unit was `dimensionless2`. `x**-1` works for arrays of integers.
 - Ratios with temperature in both sides, like `C/F` to `F/C`, used the offset of the scale.
 - `convertible('fraction', 'm', use_density=False)` is `False`, `convert` can still assign units to a dimensionless number.

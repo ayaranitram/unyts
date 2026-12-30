@@ -16,7 +16,7 @@ struct SettingsView: View {
                     TextField("FVF", text: $fvfText)
                         .keyboardType(.decimalPad)
                     Button("Apply FVF") {
-                        if let v = Double(fvfText), v > 0 { appState.fvf = v }
+                        if let v = parseNumber(fvfText), v > 0 { appState.fvf = v }
                     }
                 } header: {
                     Text("Formation Volume Factor (FVF)")

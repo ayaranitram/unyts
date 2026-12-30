@@ -568,6 +568,7 @@ void populate_graph(UDigraph& g) {
     al("pound force","lbf");
 
     fn_pair(g,"kilogram mass",  kilogram_mass__to__kilogram_force, "kilogram force", kilogram_force__to__kilogram_mass);
+    fn_pair(g,"pound force",    pound__to__kilogram,               "kilogram force", [](double f){ return f*100000000.0/45359237.0; });
     fn_pair(g,"kilogram force", kilogram_force__to__Newton,        "Newton",         [](double f){ return f/kStandardEarthGravity; });
     fn_pair(g,"Dyne",           Dyne__to__Newton,                  "Newton",         Newton__to__Dyne);
 
@@ -912,9 +913,8 @@ void populate_graph(UDigraph& g) {
     al("Mstm3", "MSTM3");
 
     // === FLUID VOLUME — US ===
-    // oz and fluid ounce are treated 1:1 in Python reference data.
-    // Use fn_pair (not al) to avoid corrupting the weight ounce registry path.
-    fn_pair(g, "fluid ounce", [](double v){return v;}, "oz", [](double v){return v;});
+    // "oz" and "ounce" are the weight ounce here. They can also be the fluid ounce, that
+    // is solved in converter.cpp because an edge would link all the volumes and weights.
     al("fluid ounce", "fluid ounces");
 
     // === GILL, PINT, QUART — abbreviations, plurals, US-named variants ===

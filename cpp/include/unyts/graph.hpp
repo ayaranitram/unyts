@@ -153,6 +153,7 @@ public:
 
     // ── Miscellaneous state ───────────────────────────────────────────────────
     double fvf            = -1.0; // Formation Volume Factor; -1 = unset
+    double density        = 0.997; // g/cm3, to convert between volume and weight; same default as Python
     int    recursion_limit = 5;
 
     std::string str() const;

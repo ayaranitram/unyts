@@ -35,3 +35,27 @@ def test_cpp_engine_preserves_python_only_conversion_features(restore_engine):
     python_result = unyts.convert(1, 'PSI', 'bar')
     unyts.set_engine('python')
     assert python_result == pytest.approx(unyts.convert(1, 'PSI', 'bar'))
+
+
+@pytest.mark.parametrize('from_unit, to_unit', [
+    ('kg/m*h', 'kg/m*s'), ('m/s*km', 'm/s*m'), ('kg/m/s*h', 'kg/m/s*s'), ('stb/day/psi', 'sm3/s/kPa'),
+    ('lbf', 'N'), ('N', 'lbf'), ('lbf/ft', 'N/m'), ('fl oz/day', 'ml/day'),
+    ('m3', 'kg'), ('kg/day', 'm3/day'), ('stb/day', 'lb/day'), ('fl oz', 'g'),
+    ('oz', 'g'), ('oz', 'ml'), ('gal', 'oz'), ('oz/day', 'ml/day'),
+    ('scf/stb', 'stb/scf'), ('kg/lb', 'lb/g'),
+])
+def test_native_engine_agrees_with_python(from_unit, to_unit):
+    assert cpp.convert(3.0, from_unit, to_unit) == pytest.approx(unyts.convert(3.0, from_unit, to_unit), rel=2e-6)
+
+
+def test_cpp_engine_uses_fvf_and_density(restore_engine):
+    fvf, density = unyts.get_fvf(), unyts.get_density()
+    try:
+        unyts.set_fvf(2)
+        unyts.set_density(0.8)
+        unyts.set_engine('cpp')
+        assert unyts.convert(1, 'rm3/day', 'sm3/day') == pytest.approx(0.5)
+        assert unyts.convert(1, 'm3/day', 'kg/day') == pytest.approx(800)
+    finally:
+        unyts.set_fvf(fvf)
+        unyts.set_density(density)

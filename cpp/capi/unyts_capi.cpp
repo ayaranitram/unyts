@@ -10,6 +10,7 @@
 #include "unyts/unyts_capi.h"
 #include "unyts/converter.hpp"
 #include "unyts/database.hpp"
+#include "unyts/graph.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -28,6 +29,30 @@ struct UnytsContext {
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+/// Apply the settings of the context to the global engine during one call.
+class ContextSettings {
+public:
+    explicit ContextSettings(const UnytsContext& ctx)
+        : timeout_ms_(unyts::get_search_timeout_ms()), fvf_(unyts::global_graph().fvf) {
+        unyts::set_search_timeout_ms(ctx.timeout_ms);
+        unyts::global_graph().fvf = ctx.fvf;
+    }
+    ~ContextSettings() {
+        unyts::set_search_timeout_ms(timeout_ms_);
+        unyts::global_graph().fvf = fvf_;
+    }
+    ContextSettings(const ContextSettings&) = delete;
+    ContextSettings& operator=(const ContextSettings&) = delete;
+
+private:
+    int    timeout_ms_;
+    double fvf_;
+};
+
+} // anonymous namespace
 
 static inline bool bad_string(const char* s) {
     return s == nullptr || s[0] == '\0';
@@ -64,14 +89,8 @@ UNYTS_API int unyts_convert(UnytsContext* ctx,
     if (ctx == nullptr || bad_string(from_unit) || bad_string(to_unit) || out_value == nullptr)
         return UNYTS_ERR_BADARG;
 
-    // Apply context timeout for this call.
-    int prev_timeout = unyts::get_search_timeout_ms();
-    unyts::set_search_timeout_ms(ctx->timeout_ms);
-
+    const ContextSettings settings(*ctx);
     auto result = unyts::convert(value, std::string(from_unit), std::string(to_unit));
-
-    unyts::set_search_timeout_ms(prev_timeout);
-
     if (!result)
         return UNYTS_ERR_NO_PATH;
 
@@ -86,6 +105,7 @@ UNYTS_API int unyts_convertible(UnytsContext* ctx,
     if (ctx == nullptr || bad_string(from_unit) || bad_string(to_unit))
         return UNYTS_ERR_BADARG;
 
+    const ContextSettings settings(*ctx);
     return unyts::convertible(std::string(from_unit), std::string(to_unit)) ? 1 : 0;
 }
 
@@ -97,6 +117,7 @@ UNYTS_API int unyts_conversion_factor(UnytsContext* ctx,
     if (ctx == nullptr || bad_string(from_unit) || bad_string(to_unit) || out_factor == nullptr)
         return UNYTS_ERR_BADARG;
 
+    const ContextSettings settings(*ctx);
     auto f = unyts::conversion_factor(std::string(from_unit), std::string(to_unit));
     if (!f)
         return UNYTS_ERR_NO_PATH;

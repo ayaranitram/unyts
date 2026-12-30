@@ -69,6 +69,16 @@ class UnytsJNITest {
     }
 
     @Test
+    fun fvf_is_used_in_conversions() {
+        UnytsJNI.nativeSetFvf(2.0)
+        try {
+            assertEquals(0.5, UnytsJNI.nativeConvert(1.0, "rm3", "sm3"), 1e-9)
+        } finally {
+            UnytsJNI.nativeSetFvf(1.0) // restore default
+        }
+    }
+
+    @Test
     fun timeout_roundtrip() {
         UnytsJNI.nativeSetTimeoutMs(3000)
         assertEquals(3000, UnytsJNI.nativeGetTimeoutMs())

@@ -21,7 +21,7 @@ struct ConvertView: View {
                                 allUnits: appState.service.allUnits
                             )
                             TextField("Value", text: $appState.fromValue)
-                                .keyboardType(.decimalPad)
+                                .keyboardType(.numbersAndPunctuation)  // the decimal pad has no minus sign
                                 .focused($focusedField, equals: .fromValue)
                                 .padding(10)
                                 .background(Color(.systemGray6))

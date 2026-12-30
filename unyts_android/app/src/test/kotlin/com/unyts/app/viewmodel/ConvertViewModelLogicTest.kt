@@ -1,8 +1,11 @@
 package com.unyts.app.viewmodel
 
 import com.unyts.app.model.ConversionRecord
+import com.unyts.app.model.formatResult
+import com.unyts.app.model.parseNumber
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.Locale
 
 /**
  * JVM unit tests for pure logic inside [ConvertUiState] and the helper
@@ -13,7 +16,7 @@ import org.junit.Test
  */
 class ConvertViewModelLogicTest {
 
-    // ── formatResult (private, exercised via state shape) ────────────────────
+    // ── formatResult ──────────────────────────────────────────────────────────
 
     @Test
     fun `whole number double formats without decimal point`() {
@@ -40,6 +43,46 @@ class ConvertViewModelLogicTest {
         val result = formatResult(1.5e20)
         // Too large for integer path; should contain 'e' or 'E'
         assertTrue(result.contains('e', ignoreCase = true))
+    }
+
+    @Test
+    fun `zeros of the exponent are kept`() {
+        assertEquals("1e-10",  formatResult(1e-10))
+        assertEquals("1e+20",  formatResult(1e20))
+        assertEquals("1.5e-20", formatResult(1.5e-20))
+    }
+
+    @Test
+    fun `zeros of a number without decimals are kept`() {
+        assertEquals("12345670", formatResult(12345670.4))
+    }
+
+    @Test
+    fun `result has a decimal point in any region`() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("es", "AR"))
+            assertEquals("3.28084", formatResult(3.28084))
+            assertEquals(3.28084, parseNumber(formatResult(3.28084))!!, 1e-12)
+            assertEquals(1.5, parseNumber("1,5")!!, 1e-12)
+        } finally {
+            Locale.setDefault(original)
+        }
+    }
+
+    // ── parseNumber ───────────────────────────────────────────────────────────
+
+    @Test
+    fun `decimal comma is read only in the regions that use it`() {
+        assertEquals(1.5,   parseNumber("1,5",  ',')!!, 1e-12)
+        assertEquals(1.5,   parseNumber("1.5",  ',')!!, 1e-12)
+        assertEquals(-40.5, parseNumber(" -40,5 ", ',')!!, 1e-12)
+        assertEquals(1e-10, parseNumber("1e-10", ',')!!, 1e-20)
+        assertNull(parseNumber("1,234",   '.'))
+        assertNull(parseNumber("1.234,5", ','))
+        assertNull(parseNumber("1,234,5", ','))
+        assertNull(parseNumber("",        ','))
+        assertNull(parseNumber("abc",     '.'))
     }
 
     // ── ConversionRecord construction ─────────────────────────────────────────
@@ -112,21 +155,26 @@ class ConvertViewModelLogicTest {
             fromUnit = "m",  fromValue = "1",
             toUnit   = "ft", toValue   = "3.28",
         )
-        val after = before.copy(
-            fromUnit  = before.toUnit,   toUnit  = before.fromUnit,
-            fromValue = before.toValue,  toValue = before.fromValue,
-        )
+        val after = before.swapped()
         assertEquals("ft", after.fromUnit)
         assertEquals("m",  after.toUnit)
         assertEquals("3.28", after.fromValue)
         assertEquals("1",    after.toValue)
     }
 
-    // ── Helper used by the tests above ───────────────────────────────────────
+    @Test
+    fun `swap without a result keeps the value`() {
+        val after = ConvertUiState(fromUnit = "m", fromValue = "1", toUnit = "ft").swapped()
+        assertEquals("ft", after.fromUnit)
+        assertEquals("1",  after.fromValue)
+        assertEquals("",   after.toValue)
+    }
 
-    /** Mirror of the private formatResult in ConvertViewModel. */
-    private fun formatResult(value: Double): String {
-        if (value % 1.0 == 0.0 && kotlin.math.abs(value) < 1e15) return value.toLong().toString()
-        return "%.8g".format(value).trimEnd('0').trimEnd('.')
+    @Test
+    fun `result belongs only to the same input`() {
+        val state = ConvertUiState(fromUnit = "m", fromValue = "1", toUnit = "ft")
+        assertTrue(state.copy(toValue = "3.28").hasSameInput(state))
+        assertFalse(state.copy(toUnit = "in").hasSameInput(state))
+        assertFalse(state.copy(fromValue = "2").hasSameInput(state))
     }
 }

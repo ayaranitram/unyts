@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.unyts.app.model.parseNumber
 import com.unyts.app.viewmodel.ConvertViewModel
 
 @Composable
@@ -43,7 +44,7 @@ fun SettingsScreen(
         )
         Button(
             onClick  = {
-                val v = fvfText.toDoubleOrNull()
+                val v = parseNumber(fvfText)
                 if (v != null && v > 0.0) viewModel.onUpdateFvf(v)
             },
             modifier = Modifier.fillMaxWidth(),

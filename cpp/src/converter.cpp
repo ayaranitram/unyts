@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
+#include <vector>
 
 namespace unyts {
 
@@ -72,13 +74,16 @@ static const UNode* resolve_node(const std::string& unit) {
 // Exponent pre-filter is applied in both passes: only tokens with matching
 // exponents can be paired, preventing numerator↔denominator cross-matching.
 
+static std::optional<ConversionResult> convert_direct(
+        double value, const std::string& from_unit, const std::string& to_unit);
+
 static std::optional<double> try_atom_factor(const UnitToken& ft,
                                               const UnitToken& tt)
 {
     if (ft.exponent != tt.exponent) return std::nullopt;
     if (ft.name == tt.name) return 1.0;          // identical atom
 
-    auto atom1 = convert(1.0, ft.name, tt.name);
+    auto atom1 = convert_direct(1.0, ft.name, tt.name);
     if (!atom1) return std::nullopt;
 
     // Use the slope (differential) of the conversion rather than the absolute
@@ -88,7 +93,7 @@ static std::optional<double> try_atom_factor(const UnitToken& ft,
     // ratio units (e.g. psig/ft → kPa/m) use the correct gradient, not the
     // offset-inflated absolute value (355 kPa/m instead of 22.62 kPa/m).
     double f = atom1->value;
-    auto atom0 = convert(0.0, ft.name, tt.name);
+    auto atom0 = convert_direct(0.0, ft.name, tt.name);
     if (atom0) f -= atom0->value;   // slope = f(1) - f(0)
 
     const int exp = ft.exponent;
@@ -97,16 +102,11 @@ static std::optional<double> try_atom_factor(const UnitToken& ft,
     else                return std::pow(f, static_cast<double>(exp));
 }
 
-static std::optional<ConversionResult> convert_compound(
-        double value,
-        const std::string& from_unit,
-        const std::string& to_unit)
+/// Pair all the tokens of both units and return the factor between them.
+static std::optional<double> match_tokens(const std::vector<UnitToken>& from_toks,
+                                          const std::vector<UnitToken>& to_toks)
 {
-    auto from_toks = parse_unit(from_unit);
-    auto to_toks   = parse_unit(to_unit);
-
-    if (from_toks.empty() || to_toks.empty())  return std::nullopt;
-    if (from_toks.size()  != to_toks.size())   return std::nullopt;
+    if (from_toks.size() != to_toks.size()) return std::nullopt;
 
     const size_t n = from_toks.size();
 
@@ -119,29 +119,124 @@ static std::optional<ConversionResult> convert_compound(
             if (!f) { ok = false; break; }
             factor *= *f;
         }
-        if (ok) return ConversionResult{value * factor, from_unit, to_unit, false};
+        if (ok) return factor;
     }
 
     // ── Pass 2: greedy best-fit (handles reordered tokens) ──────────────────
-    {
-        std::vector<bool> used(n, false);
-        double factor = 1.0;
+    std::vector<bool> used(n, false);
+    double factor = 1.0;
 
-        for (size_t i = 0; i < n; ++i) {
-            bool matched = false;
-            for (size_t j = 0; j < n; ++j) {
-                if (used[j]) continue;
-                auto f = try_atom_factor(from_toks[i], to_toks[j]);
-                if (!f) continue;
-                factor  *= *f;
-                used[j]  = true;
-                matched  = true;
-                break;
-            }
-            if (!matched) return std::nullopt;
+    for (size_t i = 0; i < n; ++i) {
+        bool matched = false;
+        for (size_t j = 0; j < n; ++j) {
+            if (used[j]) continue;
+            auto f = try_atom_factor(from_toks[i], to_toks[j]);
+            if (!f) continue;
+            factor  *= *f;
+            used[j]  = true;
+            matched  = true;
+            break;
         }
-        return ConversionResult{value * factor, from_unit, to_unit, false};
+        if (!matched) return std::nullopt;
     }
+    return factor;
+}
+
+// ─── Fluid ounce and weight ounce ────────────────────────────────────────────
+
+/// Return true for the names used both for the weight ounce and the fluid ounce.
+/// They are the weight ounce in the graph, the two units are not linked because
+/// that would convert any volume to weight with a wrong density.
+static bool is_uncertain_ounce(const std::string& unit) {
+    std::string lower = unit;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c){ return std::tolower(c); });
+    return lower == "oz" || lower == "ozs" || lower == "ounce" || lower == "ounces";
+}
+
+// ─── Conversion of units with the same dimension ─────────────────────────────
+
+static std::optional<Path> find_path(const std::string& from_unit,
+                                     const std::string& to_unit) {
+    const UNode* src = resolve_node(from_unit);
+    const UNode* dst = resolve_node(to_unit);
+    if (!src || !dst) return std::nullopt;
+    if (*src == *dst) return Path{*src};
+    return hybrid_BFS(global_graph(), *src, *dst, make_deadline(g_timeout_ms));
+}
+
+/// Convert without using the density.
+static std::optional<ConversionResult> convert_direct(double value,
+                                                      const std::string& from_unit,
+                                                      const std::string& to_unit) {
+    auto path = find_path(from_unit, to_unit);
+    if (!path && is_uncertain_ounce(from_unit)) path = find_path("fluid ounce", to_unit);
+    if (!path && is_uncertain_ounce(to_unit))   path = find_path(from_unit, "fluid ounce");
+    if (path)
+        return ConversionResult{apply_path(global_graph(), *path, value),
+                                from_unit, to_unit, path->size() == 1};
+
+    // Fall back to generic compound decomposition
+    if (is_compound(from_unit) || is_compound(to_unit)) {
+        auto from_toks = parse_unit(from_unit);
+        auto to_toks   = parse_unit(to_unit);
+        if (from_toks.empty() || to_toks.empty()) return std::nullopt;
+        if (auto factor = match_tokens(from_toks, to_toks))
+            return ConversionResult{value * *factor, from_unit, to_unit, false};
+    }
+
+    return std::nullopt;
+}
+
+// ─── Conversion between volume and weight, using the density ─────────────────
+
+/// Return the factor from a volume to m3 or from a weight to kg, not for forces.
+static std::optional<double> factor_to_base(const std::string& unit, const char* base) {
+    if (is_uncertain_ounce(unit)) return std::nullopt;
+    auto path = find_path(unit, base);
+    if (!path) return std::nullopt;
+    for (const UNode& node : *path)
+        if (node.name == "kilogram force") return std::nullopt;
+    return apply_path(global_graph(), *path, 1.0);
+}
+
+static std::optional<double> density_factor(const std::string& from_unit,
+                                            const std::string& to_unit) {
+    const double density = global_graph().density * 1000.0;   // g/cm3 to kg/m3
+    if (auto volume = factor_to_base(from_unit, "cubic meter")) {
+        if (auto weight = factor_to_base(to_unit, "kilogram"))
+            return *volume * density / *weight;
+    } else if (auto weight = factor_to_base(from_unit, "kilogram")) {
+        if (auto to_volume = factor_to_base(to_unit, "cubic meter"))
+            return *weight / density / *to_volume;
+    }
+    return std::nullopt;
+}
+
+/// Exchange one volume and one weight that are on the same side of both units,
+/// like in m3/day to kg/day, and convert the other parts as usual.
+static std::optional<ConversionResult> convert_with_density(
+        double value, const std::string& from_unit, const std::string& to_unit) {
+    const auto from_toks = parse_unit(from_unit);
+    const auto to_toks   = parse_unit(to_unit);
+    if (from_toks.size() != to_toks.size()) return std::nullopt;
+
+    for (size_t i = 0; i < from_toks.size(); ++i) {
+        for (size_t j = 0; j < to_toks.size(); ++j) {
+            const int exp = from_toks[i].exponent;
+            if (exp != to_toks[j].exponent || (exp != 1 && exp != -1)) continue;
+            auto factor = density_factor(from_toks[i].name, to_toks[j].name);
+            if (!factor) continue;
+            auto from_rest = from_toks;
+            auto to_rest   = to_toks;
+            from_rest.erase(from_rest.begin() + static_cast<std::ptrdiff_t>(i));
+            to_rest.erase(to_rest.begin() + static_cast<std::ptrdiff_t>(j));
+            if (auto rest = match_tokens(from_rest, to_rest))
+                return ConversionResult{value * (exp == 1 ? *factor : 1.0 / *factor) * *rest,
+                                        from_unit, to_unit, false};
+        }
+    }
+    return std::nullopt;
 }
 
 // ─── convert ─────────────────────────────────────────────────────────────────
@@ -149,52 +244,29 @@ static std::optional<ConversionResult> convert_compound(
 std::optional<ConversionResult> convert(double value,
                                         const std::string& from_unit,
                                         const std::string& to_unit) {
-    const UNode* src = resolve_node(from_unit);
-    const UNode* dst = resolve_node(to_unit);
-    if (src && dst) {
-        if (*src == *dst) return ConversionResult{value, from_unit, to_unit, true};
-
-        UDigraph& g   = global_graph();
-        TimePoint dlm = make_deadline(g_timeout_ms);
-
-        auto path = hybrid_BFS(g, *src, *dst, dlm);
-        if (path)
-            return ConversionResult{apply_path(g, *path, value), from_unit, to_unit, false};
-    }
-
-    // Fall back to generic compound decomposition
-    if (is_compound(from_unit) || is_compound(to_unit))
-        return convert_compound(value, from_unit, to_unit);
-
-    return std::nullopt;
+    if (auto result = convert_direct(value, from_unit, to_unit)) return result;
+    return convert_with_density(value, from_unit, to_unit);
 }
 
 // ─── convertible ─────────────────────────────────────────────────────────────
 
 bool convertible(const std::string& from_unit, const std::string& to_unit) {
-    const UNode* src = resolve_node(from_unit);
-    const UNode* dst = resolve_node(to_unit);
-    if (src && dst) {
-        if (*src == *dst) return true;
-        UDigraph& g   = global_graph();
-        TimePoint dlm = make_deadline(g_timeout_ms);
-        if (hybrid_BFS(g, *src, *dst, dlm)) return true;
-    }
-
-    // Fall back to generic compound decomposition
-    if (is_compound(from_unit) || is_compound(to_unit))
-        return convert_compound(1.0, from_unit, to_unit).has_value();
-
-    return false;
+    return convert(1.0, from_unit, to_unit).has_value();
 }
 
 // ─── conversion_factor ───────────────────────────────────────────────────────
 
 std::optional<double> conversion_factor(const std::string& from_unit,
                                         const std::string& to_unit) {
-    auto result = convert(1.0, from_unit, to_unit);
-    if (!result) return std::nullopt;
-    return result->value;
+    auto one  = convert(1.0, from_unit, to_unit);
+    auto two  = convert(2.0, from_unit, to_unit);
+    auto zero = convert(0.0, from_unit, to_unit);
+    if (!one || !two || !zero) return std::nullopt;
+    // units with an offset or a formula, like degC to K, do not have a factor
+    if (zero->value != 0.0 ||
+        std::abs(two->value - 2.0 * one->value) > 1e-9 * std::abs(two->value))
+        return std::nullopt;
+    return one->value;
 }
 
 // ─── convertible_to ──────────────────────────────────────────────────────────
