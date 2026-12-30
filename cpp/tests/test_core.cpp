@@ -14,6 +14,7 @@
 #include "unyts/converter.hpp"
 #include "unyts/database.hpp"
 #include "unyts/graph.hpp"
+#include "unyts/binary_cache.hpp"
 #include "unyts/aliases.hpp"
 #include "unyts/unyts_capi.h"
 
@@ -497,6 +498,9 @@ static void test_density_conversion() {
     CHECK_CONV(1.0, "oz/day",  "g/day",  28.349523125, 1e-9);
     CHECK_CONV(1.0, "oz",      "fl oz",  1.0,          1e-9);
     CHECK_CONV(1.0, "fl oz / day", "ml/day", 29.57353, 1e-6);
+    CHECK_CONV(1.0, "cubic rod",   "ft3",    4492.125, 1e-9);
+    CHECK_CONV(1.0, "oil barrel",  "oil gallon", 42.0, 1e-9);
+    CHECK_CONV(1.0, "KSTM^3",      "sm3",    1000.0,   1e-9);
 
     unyts::global_graph().density = 0.8;
     CHECK_CONV(1.0, "m3/day",  "kg/day", 800.0,        1e-9);
@@ -637,11 +641,29 @@ static void bench_conversions(int reps) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// ── Cache file of other version ───────────────────────────────────────────────
+static void write_cache_of_other_version() {
+    // Must run before the first use of the graph.
+    unyts::UDigraph other;
+    other.add_node(unyts::UNode{"unit of other version"});
+    other.add_node(unyts::UNode{"CUBIC YARDS"});
+    unyts::save_cache(other, unyts::default_cache_path());
+}
+
+static void test_cache_of_other_version() {
+    SECTION("Cache file saved by other version");
+
+    CHECK(!unyts::is_known_unit("unit of other version"));
+    CHECK_CONV(1.0, "CUBIC YARDS", "ft3", 27.0, 1e-9);
+}
+
 int main()
 {
     std::cout << "unyts C++ core test suite\n";
     std::cout << std::string(50, '=') << "\n";
 
+    write_cache_of_other_version();
+    test_cache_of_other_version();
     test_graph_basics();
     test_convertible();
     test_length();

@@ -111,6 +111,7 @@ double cubic_inch__to__cubic_thou(double v)                     { return v * std
 double cubic_inch__to__cubic_tenth(double v)                    { return v * std::pow(10.0, 3); }
 double cubic_foot__to__cubic_inch(double v)                     { return v * std::pow(12.0, 3); }
 double cubic_yard__to__cubic_foot(double v)                     { return v * std::pow(3.0, 3); }
+double cubic_rod__to__cubic_yard(double v)                      { return v * std::pow(5.5, 3); }
 double cubic_chain__to__cubic_yard(double v)                    { return v * std::pow(22.0, 3); }
 double cubic_furlong__to__cubic_chain(double v)                 { return v * std::pow(10.0, 3); }
 double cubic_mile__to__cubic_furlong(double v)                  { return v * std::pow(8.0, 3); }

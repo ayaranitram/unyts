@@ -59,3 +59,13 @@ def test_cpp_engine_uses_fvf_and_density(restore_engine):
     finally:
         unyts.set_fvf(fvf)
         unyts.set_density(density)
+
+
+def test_native_engine_knows_all_the_volume_names():
+    from unyts.dictionaries import dictionary
+    different = []
+    for name in dictionary['Volume']:
+        native = cpp.convert(1.0, name, 'm3')
+        if native is None or native != pytest.approx(unyts.convert(1.0, name, 'm3'), rel=2e-6):
+            different.append((name, native))
+    assert different == []

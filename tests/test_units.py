@@ -78,10 +78,7 @@ def test_unit_operations_between_compatible_units(kind, unit1_idx, unit2_idx):
     assert u1 ** 2 == units(u1.value ** 2, unit_product(u1.unit, u1.unit))
 
     # Test conversions between compatible units
-    try:
-        assert u1.to(u2) == units(convert(u1.value, u1.unit, u2.unit), u2.unit)
-    except:
-        pytest.skip(f"Conversion test failed for {u1.unit} to {u2.unit}")
+    assert u1.to(u2) == units(convert(u1.value, u1.unit, u2.unit), u2.unit)
 
     assert (u1 + u2) == units(u1.value + convert(u2.value, u2.unit, u1.unit), u1.unit)
     assert (u2 + u1) == units(u2.value + convert(u1.value, u1.unit, u2.unit), u2.unit)
@@ -89,14 +86,8 @@ def test_unit_operations_between_compatible_units(kind, unit1_idx, unit2_idx):
     assert (u1 - u2) == units(u1.value - convert(u2.value, u2.unit, u1.unit), u1.unit)
     assert (u2 - u1) == units(u2.value - convert(u1.value, u1.unit, u2.unit), u2.unit)
 
-    try:
-        assert (u1 * u2) == units(u1.value * convert(u2.value, u2.unit, u1.unit), unit_product(u1.unit, u2.unit))
-    except:
-        pytest.skip(f"Multiplication test failed for {u1.unit} * {u2.unit}")
-    try:
-        assert (u2 * u1) == units(u2.value * convert(u1.value, u1.unit, u2.unit), unit_product(u2.unit, u1.unit))
-    except:
-        pytest.skip(f"Multiplication test failed for {u2.unit} * {u1.unit}")
+    assert (u1 * u2) == units(u1.value * convert(u2.value, u2.unit, u1.unit), unit_product(u1.unit, u2.unit))
+    assert (u2 * u1) == units(u2.value * convert(u1.value, u1.unit, u2.unit), unit_product(u2.unit, u1.unit))
 
     assert (u1 / u2) == units(u1.value / convert(u2.value, u2.unit, u1.unit), unit_division(u1.unit, u2.unit))
     assert (u2 / u1) == units(u2.value / convert(u1.value, u1.unit, u2.unit), unit_division(u2.unit, u1.unit))

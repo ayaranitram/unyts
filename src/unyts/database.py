@@ -608,6 +608,7 @@ def _load_network():
     network.add_edge(Conversion(network.get_node('cubic foot'), network.get_node('cubic inch'), cubic_foot__to__cubic_inch))
     network.add_edge(Conversion(network.get_node('cubic yard'), network.get_node('cubic foot'), cubic_yard__to__cubic_foot))
     network.add_edge(Conversion(network.get_node('cubic chain'), network.get_node('cubic yard'), cubic_chain__to__cubic_yard))
+    network.add_edge(Conversion(network.get_node('cubic rod'), network.get_node('cubic yard'), cubic_rod__to__cubic_yard))
     network.add_edge(Conversion(network.get_node('cubic furlong'), network.get_node('cubic chain'), cubic_furlong__to__cubic_chain))
     network.add_edge(Conversion(network.get_node('cubic mile'), network.get_node('cubic furlong'), cubic_mile__to__cubic_furlong))
     network.add_edge(Conversion(network.get_node('cubic league'), network.get_node('cubic mile'), cubic_league__to__cubic_mile))

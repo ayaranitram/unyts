@@ -19,7 +19,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
 set(UNYTS_SRC_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 set(UNYTS_INC_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 
-set(UNYTS_CACHE_SCHEMA_VERSION 1)
+set(UNYTS_CACHE_SCHEMA_VERSION 2)
 
 add_library(unyts_core_mingw STATIC
     ${UNYTS_SRC_DIR}/graph.cpp

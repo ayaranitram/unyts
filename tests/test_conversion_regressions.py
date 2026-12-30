@@ -694,3 +694,24 @@ def test_cache_files_are_rebuilt(tmp_path):
     (package / 'units_network.cache').write_bytes(b'garbage')
     output = _run(run, tmp_path)
     assert 'Failed to load from cache' in output and 'value 0.3048' in output
+
+
+def test_all_volume_names_are_convertible():
+    from unyts.dictionaries import dictionary
+    missing = []
+    for name in dictionary['Volume']:
+        try:
+            unyts.convert(1.0, name, 'm3')
+        except unyts.errors.NoConversionFoundError:
+            missing.append(name)
+    assert missing == []
+
+
+@pytest.mark.parametrize('from_unit, to_unit, expected', [
+    ('cubic rod', 'ft3', 16.5 ** 3), ('rd³', 'cubic yard', 5.5 ** 3), ('rod^3', 'rd3', 1),
+    ('oil gallon', 'gal', 1), ('oil barrel', 'oil gallon', 42),
+    ('USounce', 'ozUS', 1), ('UKounce', 'ozUK', 1), ('gallonUK', 'UKounces', 160),
+    ('stm³', 'sm3', 1), ('STM^3', 'sm3', 1), ('KSTM³', 'sm3', 1e3), ('MSTM^3', 'sm3', 1e6),
+])
+def test_volume_names(from_unit, to_unit, expected):
+    assert unyts.convert(1.0, from_unit, to_unit) == pytest.approx(expected)

@@ -166,6 +166,128 @@ static void apply_ogf_prefixes(UDigraph& g, const std::string& base) {
     }
 }
 
+/// Add the names of the volumes that the Python engine accepts: powers and products
+/// of lengths, plurals, uppercase, and '-' or '_' instead of the spaces.
+static void add_volume_names(UDigraph& g, AliasRegistry& reg) {
+    // The names already defined keep their links.
+    auto add = [&](const std::string& unit, const std::string& name) {
+        if (!g.has_node(name)) alias_pair(g, reg, unit, name);
+    };
+    auto upper = [](std::string text) {
+        for (char& c : text)
+            if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+        return text;
+    };
+    auto lower = [](std::string text) {
+        for (char& c : text)
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return text;
+    };
+    auto add_spelling = [&](const std::string& unit, const std::string& name) {
+        add(unit, name);
+        for (char separator : {'-', '_'}) {
+            std::string text = name;
+            std::replace(text.begin(), text.end(), ' ', separator);
+            add(unit, text);
+        }
+    };
+    auto add_plural_upper = [&](const std::string& unit, const std::string& name) {
+        add(unit, name + "s");
+        add(unit, upper(name));
+        add(unit, upper(name) + "S");
+    };
+
+    const std::string square = "\xc2\xb2", cube = "\xc2\xb3";
+
+    const std::vector<std::pair<std::string, std::vector<std::string>>> lengths = {
+        {"cubic meter",      {"meter", "m"}},
+        {"cubic centimeter", {"centimeter", "cm"}},
+        {"cubic thou",       {"thou", "th"}},
+        {"cubic tenth",      {"tenth", "te"}},
+        {"cubic inch",       {"inche", "in"}},
+        {"cubic foot",       {"foot", "feet", "ft"}},
+        {"cubic yard",       {"yard", "yd"}},
+        {"cubic chain",      {"chain", "ch"}},
+        {"cubic rod",        {"rod", "rd"}},
+        {"cubic furlong",    {"furlong", "fur"}},
+        {"cubic mile",       {"mile", "mi"}},
+        {"cubic league",     {"league", "lea"}},
+    };
+    for (const auto& [unit, names] : lengths) {
+        for (const std::string& length : names) {
+            add(unit, length + "3");
+            add(unit, length + "^3");
+        }
+        const std::string& symbol = names.back();
+        add(unit, symbol + cube);
+        for (const std::string& two : {std::string("2"), std::string("^2"), square}) {
+            add(unit, symbol + two + "*" + symbol);
+            add(unit, symbol + "*" + symbol + two);
+        }
+    }
+
+    for (const std::string unit : {
+            "cubic meter", "cubic centimeter", "cubic thou", "cubic tenth", "cubic inch", "cubic foot",
+            "cubic yard", "cubic chain", "cubic rod", "cubic furlong", "cubic mile", "cubic league",
+            "standard cubic meter", "standard cubic centimeter", "standard cubic foot", "standard barrel",
+            "reservoir cubic meter", "reservoir cubic centimeter", "reservoir barrel", "oil barrel",
+            "fluid ounce", "fluid ounce UK"}) {
+        add_spelling(unit, unit);
+        add_plural_upper(unit, unit);
+    }
+    for (const char* name : {"cubic feet", "pie cubico", "pie c\xc3\xba" "bico", "pies cubicos", "pies c\xc3\xba" "bicos"})
+        add_spelling("cubic foot", name);
+    add_spelling("cubic inch", "cubic inches");
+
+    for (const std::string name : {"USgallon", "gallonUS", "gallon", "gal", "oil gallon"}) {
+        add("gallonUS", name);
+        add_plural_upper("gallonUS", name);
+        add("gallonUS", lower(name));
+        add("gallonUS", lower(name) + "s");
+    }
+    for (const std::string name : {"UKgallon", "imperial gallon"}) {
+        add("gallonUK", name);
+        add_plural_upper("gallonUK", name);
+        add("gallonUK", lower(name));
+        add("gallonUK", lower(name) + "s");
+    }
+    for (const std::string name : {"USounce", "UKounce"}) {
+        const std::string unit = name == "USounce" ? "fluid ounce" : "fluid ounce UK";
+        add(unit, name);
+        add_plural_upper(unit, name);
+        add(unit, lower(name));
+        add(unit, lower(name) + "s");
+    }
+    add("fluid ounce UK", "fluid ounce uk");
+    add("fluid ounce UK", "fluid ounce uks");
+    add_plural_upper("fluid ounce", "fl oz");
+    add("fluid ounce", "ounceUS");
+    add("gallonUS", "gallonsUS");
+    add("gallonUK", "gallonsUK");
+    add_plural_upper("millilitre", "milliliter");
+    add("gill", "USgill");      add("pint", "USpint");      add("quart", "USquart");
+    add("gillUK", "UKgill");    add("pintUK", "UKpint");    add("quartUK", "UKquart");
+
+    for (const std::string& power : {cube, std::string("^3")}) {
+        for (const char* prefix : {"M", "MM", "B", "T"}) {
+            const std::string name = prefix + ("ft" + power);
+            if (!g.has_node(name)) alias_pair(g, reg, prefix + std::string("ft3"), name);
+        }
+        add("standard cubic centimeter", "scm" + power);
+        add("reservoir cubic centimeter", "recm" + power);
+        for (const std::string base : {"stm", "STm", "STM"})
+            add("standard cubic meter", base + power);
+        for (const char* prefix : {"k", "M", "G"}) {
+            const std::string unit = prefix + std::string("sm3");
+            add(unit, prefix + ("sm" + power));
+            add(unit, upper(prefix) + "SM" + power);
+            add(prefix + std::string("stm3"), prefix + ("stm" + power));
+            add(prefix + std::string("stm3"), upper(prefix) + "STM" + power);
+        }
+    }
+    for (const char* name : {"recc", "recm3", "rcc", "RCC"}) add("reservoir cubic centimeter", name);
+}
+
 static void apply_data_prefixes_bit(UDigraph& g, const std::string& base) {
     for (const auto& p : kDATA) {
         std::string pname = std::string(p.symbol) + base;
@@ -363,7 +485,7 @@ void populate_graph(UDigraph& g) {
     for (auto& n : {
         "cubic meter","cubic centimeter","litre","millilitre",
         "standard cubic meter","reservoir cubic meter",
-        "cubic inch","cubic foot","cubic yard","cubic chain",
+        "cubic inch","cubic foot","cubic yard","cubic chain","cubic rod",
         "cubic furlong","cubic mile","cubic league","cubic thou","cubic tenth",
         "fluid ounce","gill","pint","quart","gallonUS",
         "gallonUK","fluid ounce UK","gillUK","pintUK","quartUK",
@@ -426,6 +548,7 @@ void populate_graph(UDigraph& g) {
     fn_pair(g,"cubic foot",    cubic_foot__to__cubic_inch,   "cubic inch",       [](double v){ return v/1728.0; });
     fn_pair(g,"cubic yard",    cubic_yard__to__cubic_foot,   "cubic foot",       [](double v){ return v/27.0; });
     fn_pair(g,"cubic chain",   cubic_chain__to__cubic_yard,  "cubic yard",       [](double v){ return v/10648.0; });
+    fn_pair(g,"cubic rod",     cubic_rod__to__cubic_yard,    "cubic yard",       [](double v){ return v/166.375; });
     fn_pair(g,"cubic furlong", cubic_furlong__to__cubic_chain,"cubic chain",     [](double v){ return v/1000.0; });
     fn_pair(g,"cubic mile",    cubic_mile__to__cubic_furlong,"cubic furlong",    [](double v){ return v/512.0; });
     fn_pair(g,"cubic league",  cubic_league__to__cubic_mile, "cubic mile",       [](double v){ return v/27.0; });
@@ -969,9 +1092,11 @@ void populate_graph(UDigraph& g) {
     al("standard barrel",  "standard barrels");
     al("oil barrel",       "oil-barrel");
     al("oil barrel",       "oil barrels");
-    // Oil gallon — isolated node in reference data (no cross-unit conversion)
-    add_node_safe(g, "oil gallon");
+    // The oil barrel has 42 US gallons, the oil gallon is the same US gallon
+    al("gallonUS",   "oil gallon");
     al("oil gallon", "oil gallons");
+    fn_pair(g, "reservoir cubic meter", [](double v){ return v*1e6; }, "reservoir cubic centimeter", [](double v){ return v/1e6; });
+    add_volume_names(g, reg);
 
     // scf/day ↔ cf/day: treated as 1:1 in Python reference data
     fn_pair(g, "scf/day", [](double v){return v;}, "cf/day", [](double v){return v;});
@@ -1171,14 +1296,18 @@ UDigraph& global_graph() {
     static UDigraph instance;
     static std::once_flag flag;
     std::call_once(flag, [&]() {
-        // Pre-load node list and path-memory from previous session (if valid).
-        // ConvFn edges are always rebuilt by populate_graph().
-        auto cached = load_cache(default_cache_path());
-        if (cached) {
-            // Move in nodes + path memory; edges are added by populate_graph().
-            instance = std::move(*cached);
-        }
         populate_graph(instance);
+        // Load the path-memory of a previous session only if it was saved with the same
+        // units. The file is shared by all the versions of unyts in this computer, names
+        // that are not in this version must not be added to the graph.
+        auto cached = load_cache(default_cache_path());
+        if (cached && cached->node_count() == instance.node_count()) {
+            const auto names = cached->list_nodes();
+            if (std::all_of(names.begin(), names.end(),
+                            [](const std::string& name) { return instance.has_node(name); }))
+                for (const auto& [key, path] : cached->memory_entries())
+                    instance.set_memory(key, path);
+        }
         // Persist the updated cache (grows with each new conversion search).
         try { save_cache(instance, default_cache_path()); } catch (...) {}
     });

@@ -46,6 +46,9 @@ All notable changes to the unyts project are documented in this file.
 - Products and divisions of compound units with powers: `ft3/day` by `ft/day` is `ft2`, it was `ft/day2`, and some values were converted with the wrong factor. Parts that need a factor keep their names, like `hour/s2`.
 - Force by area units to `psi` lost the atmospheric pressure: `lbf/in2` to `psi` is 1, it was -13.7. They are also converted to `kPa`, `atm` and `barg`.
 - The inverse of units with fractional or negative powers, like `m0.5` and `g*lb-1`.
+- Names of volumes that could not be converted: `cubic rod`, `USounce`, `UKounce`, `oil gallon` (the US gallon, 42 are an `oil barrel`) and other ways to write `stm3`, like `stm³` and `KSTM^3`.
+- C++ engine: 239 names of volumes accepted by Python were not known, like `gallons`, `ft^2*ft` and `cubic_foot`.
+- C++ engine: the cache file saved by other version could remove conversions, now it is used only if it has the same units.
 - C++ engine: volumes converted to weights through the ounce ignored the density, `m3` to `kg` was 958.6 instead of 997.
 - C++ engine: `lbf` was not linked to the other units of force, and names with spaces failed in ratios, like `fl oz/day`.
 - C++ engine: a process created with `fork` on Linux and macOS could not find any conversion.

@@ -677,6 +677,14 @@ def cubic_chain__to__cubic_yard(cubic_chain):
     d = cubic_chain
     return d * (22 ** 3)
 
+def cubic_rod__to__cubic_yard(cubic_rod):
+    """"
+    conversion of lambda: 
+      d: d * (5.5 ** 3)
+    """
+    d = cubic_rod
+    return d * (5.5 ** 3)
+
 def cubic_furlong__to__cubic_chain(cubic_furlong):
     """"
     conversion of lambda: 

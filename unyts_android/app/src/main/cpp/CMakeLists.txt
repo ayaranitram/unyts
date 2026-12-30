@@ -6,7 +6,7 @@ project(unyts_jni)
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../..")
 
 # Must match the value in cpp/CMakeLists.txt.
-set(UNYTS_CACHE_SCHEMA_VERSION 1)
+set(UNYTS_CACHE_SCHEMA_VERSION 2)
 
 # Collect all C++ core source files.
 file(GLOB UNYTS_CORE_SRC "${REPO_ROOT}/cpp/src/*.cpp")

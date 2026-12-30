@@ -253,13 +253,13 @@ def _load_dictionary() -> (dict, dict):
                                      'stm3', 'stm³', 'STm3', 'STm³', 'stm^3',
                                      'rem3', 'rem³', 'rem^3', 'l')  # litre, sm3 and rem3 are Volume but the conversion of SI prefixes is linear
     dictionary['Volume_UK_NAMES_REVERSE'] = {
-        'fluid ounce': ('fl oz', 'oz', 'ounce', 'ozUS'),
+        'fluid ounce': ('fl oz', 'oz', 'ounce', 'ozUS', 'USounce'),
         'gill': ('gi', 'gillUS', 'giUS', 'USgill'),
         'pint': ('pt', 'pintUS', 'ptUS', 'USpint'),
         'quart': ('qt', 'quartUS', 'qtUS', 'USquart'),
-        'gallonUS': ('gal', 'galUS', 'USgal', 'USgallon', 'gallon', 'gallonsUS'),
+        'gallonUS': ('gal', 'galUS', 'USgal', 'USgallon', 'gallon', 'gallonsUS', 'oil gallon'),
         'gallonUK': ('imperial gallon', 'galUK', 'UKgal', 'UKgallon', 'gallonsUK'),  # 'gal', 'gallon'
-        'fluid ounce UK': ('fl oz UK', 'ozUK', 'ounceUK'),
+        'fluid ounce UK': ('fl oz UK', 'ozUK', 'ounceUK', 'UKounce'),
         'gillUK': ('giUK', 'UKgill'),
         'pintUK': ('ptUK', 'UKpint'),
         'quartUK': ('qtUK', 'UKquart'),
@@ -270,7 +270,8 @@ def _load_dictionary() -> (dict, dict):
         'centilitre': ('cl', 'centiliter'),
         'decilitre': ('dl', 'deciliter'),
         'cubic meter': ('meter3', 'meter^3', 'CM', 'm3', 'm³', 'm^3'),
-        'standard cubic meter': ('scm', 'sm3', 'stm3', 'm3', 'Sm3', 'sm³', 'sm^3'),
+        'standard cubic meter': ('scm', 'sm3', 'stm3', 'm3', 'Sm3', 'sm³', 'sm^3',
+                                 'STm3', 'stm³', 'STm³', 'stm^3'),
         'cubic centimeter': ('centimeter3', 'centimeter^3', 'cc', 'cm3', 'standard cubic centimeter', 'cm³', 'cm^3'),
         'standard cubic centimeter': ('scc', 'scm3', 'scm³', 'scm^3'),
         'reservoir cubic meter': ('rem3', 'REm3', 'Rem3', 'rem³', 'rem^3', 'rm3', 'RM3'),
@@ -280,7 +281,7 @@ def _load_dictionary() -> (dict, dict):
         'cubic inch': ('cubic inches', 'inche3', 'inche^3', 'in3', 'in2*in', 'in*in2', 'in³', 'in^3', 'in^2*in', 'in*in^2'),
         'cubic foot': ('cubic feet', 'foot3', 'foot^3', 'feet3', 'feet^3', 'ft3', 'ft³', 'cf', 'ft2*ft', 'ft*ft2', 'ft^3', 'ft^2*ft', 'ft*ft^2',
                        'pie cúbico', 'pie cubico', 'pc', 'pies cúbicos', 'pies cubicos'),
-        'cubic yard': ('yard3', 'yard^3', 'yd3', 'yd³', 'yd2*yd' 'yd*yd2', 'yd^3', 'yd^2*yd', 'yd*yd^2'),
+        'cubic yard': ('yard3', 'yard^3', 'yd3', 'yd³', 'yd2*yd', 'yd*yd2', 'yd^3', 'yd^2*yd', 'yd*yd^2'),
         'cubic chain': ('chain3', 'chain^3', 'ch3', 'ch³', 'ch2*ch', 'ch*ch2', 'ch^3', 'ch^2*ch', 'ch*ch^2'),
         'cubic rod': ('rod3', 'rod^3', 'rd3', 'rd³', 'rd2*rd', 'rd*rd2', 'rd^3', 'rd^2*rd', 'rd*rd^2'),
         'cubic furlong': ('furlong3', 'furlong^3', 'fur3', 'fur³', 'fur2*fur', 'fur*fur2', 'fur^3', 'fur^2*fur', 'fur*fur^2'),
@@ -313,7 +314,7 @@ def _load_dictionary() -> (dict, dict):
         'm3': ('m³', 'm^3', 'm2*m', 'm*m2', 'm²*m', 'm*m²', 'm^2*m', 'm*m^2'),
         'cm3': ('cm³', 'cm^3', 'cm2*cm', 'cm*cm2', 'cm²*cm', 'cm*cm²', 'cm^2*cm', 'cm*cm^2'),
         'yd3': ('yd³', 'yd^3', 'yd2*yd', 'yd*yd2', 'yd²*yd', 'yd*yd²', 'yd^2*yd', 'yd*yd^2'),
-        'ft3': ('ft³', 'ft^3', 'ft2*ft', 'ft*ft2', 'ft²ft', 'ft*ft²', 'ft^2*ft', 'ft*ft^2'),
+        'ft3': ('ft³', 'ft^3', 'ft2*ft', 'ft*ft2', 'ft²*ft', 'ft*ft²', 'ft^2*ft', 'ft*ft^2'),
         'in3': ('in³', 'in^3', 'in2*in', 'in*in2', 'in²*in', 'in*in²', 'in^2*in', 'in*in^2'),
     }
 

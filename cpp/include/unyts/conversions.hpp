@@ -113,6 +113,7 @@ double cubic_inch__to__cubic_tenth(double v);
 double cubic_foot__to__cubic_inch(double v);
 double cubic_yard__to__cubic_foot(double v);
 double cubic_chain__to__cubic_yard(double v);
+double cubic_rod__to__cubic_yard(double v);
 double cubic_furlong__to__cubic_chain(double v);
 double cubic_mile__to__cubic_furlong(double v);
 double cubic_league__to__cubic_mile(double v);

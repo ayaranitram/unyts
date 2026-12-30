@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # ─── Cache schema version ─────────────────────────────────────────────────────
-set(UNYTS_CACHE_SCHEMA_VERSION 1)
+set(UNYTS_CACHE_SCHEMA_VERSION 2)
 
 # ─── Core static library ──────────────────────────────────────────────────────
 add_library(unyts_core STATIC
