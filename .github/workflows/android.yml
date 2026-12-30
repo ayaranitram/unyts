@@ -2,7 +2,7 @@ name: Android — Build & Package
 
 on:
   push:
-    branches: [Cpp, main, master]
+    branches: [Cpp, main, master, development]
     paths:
       - 'unyts_android/**'
       - 'cpp/**'
