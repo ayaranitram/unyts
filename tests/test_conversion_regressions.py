@@ -715,3 +715,36 @@ def test_all_volume_names_are_convertible():
 ])
 def test_volume_names(from_unit, to_unit, expected):
     assert unyts.convert(1.0, from_unit, to_unit) == pytest.approx(expected)
+
+
+def test_density_for_one_conversion():
+    before = unyts.get_density()
+    set_density(0.997)
+    try:
+        assert convert(1, 'm3', 'kg', density=0.85) == pytest.approx(850)
+        assert convert(850, 'kg', 'm3', density=0.85) == pytest.approx(1)
+        assert convert(2, 'm3/day', 'kg/day', density=0.85) == pytest.approx(1700)
+        assert convert(1700, 'kg/day', 'm3/day', density=0.85) == pytest.approx(2)
+        for density in (units(850, 'kg/m3'), '850 kg/m3', '850,kg/m3'):
+            assert convert(1, 'm3', 'kg', density=density) == pytest.approx(850)
+        # functions, arrays and Series
+        function = convert(None, 'm3', 'kg', density=0.85)
+        assert convert(1, 'm3', 'kg', density=0.7) == pytest.approx(700)
+        assert function(2) == pytest.approx(1700)
+        np.testing.assert_allclose(convert(np.array([1., 2.]), 'm3', 'kg', density=0.85), [850, 1700])
+        series = convert(pd.Series([1., 2.], index=['a', 'b']), 'm3', 'kg', density=0.85)
+        assert series['b'] == pytest.approx(1700)
+        # reciprocal: 0.5 day/m3 is 2 m3/day
+        assert convert(0.5, 'day/m3', 'kg/day', reciprocal=True, density=0.85) == pytest.approx(1700)
+        # not needed in other conversions, and the setting does not change
+        assert convert(1, 'm', 'cm', density=0.85) == pytest.approx(100)
+        assert convert(1, 'm3', 'kg') == pytest.approx(997)
+        assert unyts.get_density().value == pytest.approx(0.997)
+    finally:
+        set_density(before)
+
+
+@pytest.mark.parametrize('density', [0, -1, float('nan'), float('inf'), 'water', '850 psi', [0.85]])
+def test_density_for_one_conversion_must_be_valid(density):
+    with pytest.raises(ValueError):
+        convert(1, 'm3', 'kg', density=density)

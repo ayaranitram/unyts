@@ -69,3 +69,11 @@ def test_native_engine_knows_all_the_volume_names():
         if native is None or native != pytest.approx(unyts.convert(1.0, name, 'm3'), rel=2e-6):
             different.append((name, native))
     assert different == []
+
+
+def test_cpp_engine_uses_the_density_of_the_conversion(restore_engine):
+    unyts.set_engine('cpp')
+    setting = unyts.get_density().value
+    assert unyts.convert(1, 'm3', 'kg', density=0.85) == pytest.approx(850)
+    assert unyts.convert(1, 'fl oz', 'g', density=0.85) == pytest.approx(25.13748722)
+    assert unyts.convert(1, 'm3', 'kg') == pytest.approx(1000 * setting)

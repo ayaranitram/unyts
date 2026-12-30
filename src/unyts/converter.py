@@ -10,7 +10,7 @@ __version__ = '1.0.5'
 __release__ = 20260531
 __all__ = ['convert', 'convertible']
 
-from .parameters import unyts_parameters_, _get_density
+from .parameters import unyts_parameters_, _get_density, _density_value
 from .database import units_network
 from .dictionaries import dictionary, temperatureRatioConversions, uncertain_names, ambiguous_tons, collect_alias_conflicts
 from .Empty import Empty, str_Empty
@@ -53,15 +53,16 @@ def _can_use_cpp(value, from_unit: str, to_unit: str, print_conversion_path: boo
     )
 
 
-def _cpp_convert(value, from_unit: str, to_unit: str):
+def _cpp_convert(value, from_unit: str, to_unit: str, density: float = None):
     """Perform one scalar conversion through the configured native backend."""
     native = _get_cpp_module()
     if native is None:
         raise ImportError("C++ engine is not available; install a compatible unyts_cpp_native extension.")
     native.set_timeout(unyts_parameters_.timeout_ * 1000)
     native.global_graph().fvf = unyts_parameters_.fvf_
-    if unyts_parameters_.density_ is not None:
-        native.global_graph().density = unyts_parameters_.density_
+    density = unyts_parameters_.density_ if density is None else density
+    if density is not None:
+        native.global_graph().density = density
     return native.convert(value, from_unit, to_unit)
 
 def _get_alias_conflicts():
@@ -1209,7 +1210,7 @@ def _clean_verbose(verbose) -> bool:
     return unyts_parameters_.verbose_ if verbose is None else bool(verbose)
 
 @timeit
-def _density_conversion(value: numeric, from_unit: str, to_unit: str, use_cache:bool=None):
+def _density_conversion(value: numeric, from_unit: str, to_unit: str, use_cache:bool=None, density:float=None):
     """
     Helper function to deal with conversion between weight and volume, using density.
 
@@ -1219,6 +1220,8 @@ def _density_conversion(value: numeric, from_unit: str, to_unit: str, use_cache:
     from_unit: str
     to_unit: str
     use_cache: bool
+    density: float
+        the density in g/cm3, the value of the parameter `density` is used if it is None.
 
     Returns
     -------
@@ -1227,7 +1230,7 @@ def _density_conversion(value: numeric, from_unit: str, to_unit: str, use_cache:
     """
     if from_unit not in uncertain_names and to_unit not in uncertain_names and \
             from_unit in dictionary['Volume'] and to_unit in dictionary['Weight']:
-        density = _get_density()
+        density = _get_density() if density is None else density
         this_units_density, _ = _converter(density, 'g/cm3', f"{to_unit}/{from_unit}", use_cache=use_cache)
         if this_units_density is Empty:
             return Empty, None
@@ -1242,7 +1245,7 @@ def _density_conversion(value: numeric, from_unit: str, to_unit: str, use_cache:
         conv_path = ['*', this_units_density]
     elif from_unit not in uncertain_names and to_unit not in uncertain_names and \
             to_unit in dictionary['Volume'] and from_unit in dictionary['Weight']:
-        density = _get_density()
+        density = _get_density() if density is None else density
         this_units_density, _ = _converter(density, 'g/cm3', f"{from_unit}/{to_unit}", use_cache=use_cache)
         if this_units_density is Empty:
             return Empty, None
@@ -1256,11 +1259,12 @@ def _density_conversion(value: numeric, from_unit: str, to_unit: str, use_cache:
             conv = value / this_units_density
         conv_path = ['/', this_units_density]
     else:
-        conv, conv_path = _density_conversion_of_ratios(value, from_unit, to_unit, use_cache=use_cache)
+        conv, conv_path = _density_conversion_of_ratios(value, from_unit, to_unit, use_cache=use_cache, density=density)
 
     return conv, conv_path
 
-def _density_conversion_of_ratios(value: numeric, from_unit: str, to_unit: str, use_cache:bool=None):
+def _density_conversion_of_ratios(value: numeric, from_unit: str, to_unit: str, use_cache:bool=None,
+                                  density:float=None):
     """
     Helper function to use the density in ratios or products of units, like 'm3/day' to 'kg/day'.
     A volume and a weight on the same side of both units are exchanged using the density,
@@ -1298,7 +1302,8 @@ def _density_conversion_of_ratios(value: numeric, from_unit: str, to_unit: str, 
                 power, density_unit = -1, f"{token_from}/{token_to}"
             else:
                 continue
-            factor, _ = _converter(_get_density(), 'g/cm3', density_unit, use_cache=use_cache)
+            density = _get_density() if density is None else density
+            factor, _ = _converter(density, 'g/cm3', density_unit, use_cache=use_cache)
             if factor is Empty:
                 return Empty, None
             if factor is None:
@@ -1464,7 +1469,8 @@ def convertible(from_unit: str, to_unit: str, use_cache:bool=None, use_density:b
 
 @timeit
 def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
-            print_conversion_path: bool = None, use_cache:bool=None, reciprocal:bool=False):
+            print_conversion_path: bool = None, use_cache:bool=None, reciprocal:bool=False,
+            density:Union[float, str]=None):
     """
     Converts the received value (integer, float, array, Series, Frame, ...) from the units 'from_unit' to the units 'to_units'.
 
@@ -1485,6 +1491,10 @@ def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
         Set to False to ignore cached searches, and repeat the search.
     reciprocal: bool
         Set to True to convert the reciprocal of the value: 50000 'scf/stb' are 20 'stb/MMscf'.
+    density: float, Density or str, optional
+        The density to convert between volume and mass only in this calculation, in g/cm3 or with its units,
+        like `units(850, 'kg/m3')` or '850 kg/m3'. If it is not provided, the value set by `set_density` is used.
+        It has no effect on conversions that do not need a density.
 
     Returns
     -------
@@ -1500,13 +1510,15 @@ def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
     # cleaning inputs
     value, from_unit, to_unit = _clean_input(value, from_unit, to_unit)
     print_conversion_path = _clean_print_conversion_path(print_conversion_path)
+    if density is not None:
+        density = _density_value(density)
 
     if reciprocal:
         from .operations import unit_inverse
         scale = 100 if from_unit.lower() in dictionary['Percentage'] else 1
         inverse_unit = 'dimensionless' if scale == 100 else from_unit if from_unit == 'None' else unit_inverse(from_unit)
         conv = convert(None if value is None else _invert(value / scale), inverse_unit, to_unit,
-                       print_conversion_path=print_conversion_path, use_cache=use_cache)
+                       print_conversion_path=print_conversion_path, use_cache=use_cache, density=density)
         if value is not None or conv is None or conv is Empty:
             return conv
 
@@ -1519,11 +1531,11 @@ def convert(value: numeric, from_unit: str, to_unit: str_Empty = Empty,
     units_network.previous = []
 
     # density factor, in case of conversion from volume to mass or mass to volume
-    conv, conv_path = _density_conversion(value, from_unit, to_unit, use_cache=use_cache)
+    conv, conv_path = _density_conversion(value, from_unit, to_unit, use_cache=use_cache, density=density)
 
     if conv is None:
         if _can_use_cpp(value, from_unit, to_unit, print_conversion_path):
-            conv = _cpp_convert(value, from_unit, to_unit)
+            conv = _cpp_convert(value, from_unit, to_unit, density)
             conv_path = None
         else:
             conv, conv_path = _converter(value, from_unit, to_unit, use_cache=use_cache)

@@ -540,23 +540,12 @@ def recursion_limit(limit=None) -> int:
     return unyts_parameters_.recursion_limit(limit)
 
 
-def set_density(density: float = None, units: str = 'g/cm3') -> None:
-    """Set the density value and units."""
+def _density_value(density, units: str = 'g/cm3') -> float:
+    """
+    Return the density in g/cm3, after checking that it is valid.
+    The density can be a number, a Density unit or a string like '850 kg/m3'.
+    """
     from .units.ratios import Density
-    if density is None:
-        print('Please enter density g/cm³ or enter a tuple density, units like: 997, kg/m³ :')
-        while density is None:
-            density = input(' density (g/cm³) = ')
-            if ',' in density and len(density.split(',')) == 2:
-                density, units = density.strip('()').split(',')
-                density, units = float(density), units.strip(' ()')
-            elif ',' not in density:
-                try:
-                    density = float(density)
-                except:
-                    density = None
-            else:
-                density = None
     if not isinstance(density, (int, float)) and not type(density) is Density:
         if isinstance(density, str) and ((',' in density and len(density.split(',')) == 2)
                                          or (' ' in density and len(density.split()) == 2)):
@@ -565,7 +554,7 @@ def set_density(density: float = None, units: str = 'g/cm3') -> None:
                 density = float(density)
             except ValueError:
                 raise ValueError("'density' must be a float or int.")
-            return set_density(density, units)
+            return _density_value(density, units)
         raise ValueError("'density' must be a float or int.")
     elif type(density) is Density:
         density = density.to('g/cm3')
@@ -581,6 +570,26 @@ def set_density(density: float = None, units: str = 'g/cm3') -> None:
             raise ValueError("density 'units' are not valid.")
     if not isfinite(float(density)) or float(density) <= 0:
         raise ValueError("'density' must be a positive finite number.")
+    return density
+
+
+def set_density(density: float = None, units: str = 'g/cm3') -> None:
+    """Set the density value and units."""
+    if density is None:
+        print('Please enter density g/cm³ or enter a tuple density, units like: 997, kg/m³ :')
+        while density is None:
+            density = input(' density (g/cm³) = ')
+            if ',' in density and len(density.split(',')) == 2:
+                density, units = density.strip('()').split(',')
+                density, units = float(density), units.strip(' ()')
+            elif ',' not in density:
+                try:
+                    density = float(density)
+                except:
+                    density = None
+            else:
+                density = None
+    density = _density_value(density, units)
     unyts_parameters_.density_ = density
     logger.info(f"density set to {density} g/cm³")
     unyts_parameters_.save_params()

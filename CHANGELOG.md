@@ -19,6 +19,7 @@ All notable changes to the unyts project are documented in this file.
 ### Added
 - `rcc` (reservoir cubic centimeter), linked to the other reservoir volumes.
 - `reciprocal()` method for the units, the same as `1/x` and `x**-1`, and `reciprocal=True` argument for `convert`: `convert(50000, 'scf/stb', 'stb/MMscf', reciprocal=True)` is 20. It works also when both ratios have the same name, like `sm3/sm3`.
+- `density` argument for `convert`, to use a density only in that calculation without changing the setting: `convert(1, 'm3', 'kg', density=0.85)` or `density='850 kg/m3'`.
 - `use_density` argument for `convertible`.
 - Density is also applied to rates and ratios, like `m3/day` to `kg/day`, also in the C++ engine.
 - Density setting, in g/cm³, in the Android, iOS and Windows apps, and `unyts_set_density` and `unyts_get_density` in the C API. The default is 0.997, as in Python.

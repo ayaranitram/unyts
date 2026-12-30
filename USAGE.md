@@ -67,6 +67,16 @@ convert(1, 'km', 'm')          # 1000.0
 convert([1,2,3], 'ft', 'cm')   # [30.48, 60.96, 91.44]
 ```
 
+#### Volume and mass
+
+Volumes and masses are converted using a density, 0.997 g/cm³ by default.  Change it for all the conversions with `set_density`, or for only one calculation with the `density` argument:
+
+```python
+convert(1, 'm3', 'kg')                            # 997.0
+convert(1, 'm3', 'kg', density=0.85)              # 850.0, a number is in g/cm³
+convert(1, 'm3', 'kg', density='850 kg/m3')       # 850.0
+```
+
 #### Ratios and their reciprocal
 
 A conversion always returns the same quantity in other units.  The inverse quantity, like the oil-gas ratio from a gas-oil ratio, must be requested with `reciprocal=True`, or with `1/x`, `x**-1` or `x.reciprocal()` for `Unit` instances:

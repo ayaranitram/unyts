@@ -2278,6 +2278,10 @@ volume = unyts.convert(500, 'g', 'ml')  # → ~501.5 ml
 unyts.set_density(0.85)
 unyts.set_density(850, 'kg/m3')
 mass = unyts.convert(1, 'liter', 'kg')  # → 0.85 kg
+
+# Use a density in only one calculation, the setting does not change
+mass = unyts.convert(1, 'liter', 'kg', density=0.7)  # → 0.7 kg
+mass = unyts.convert(1, 'liter', 'kg', density='700 kg/m3')  # → 0.7 kg
 \end{lstlisting}
 
 \section{Type Checking and Subclasses}
